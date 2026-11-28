@@ -1,0 +1,79 @@
+name: Build & Publish Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.2.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build single-file static bundle
+        run: npm run build
+
+      - name: Package release assets
+        run: |
+          mkdir -p release-assets
+          cp dist/index.html release-assets/LovestSUB-offline.html
+          (cd dist && zip -9 -r ../release-assets/LovestSUB-dist.zip .)
+          (cd release-assets && sha256sum LovestSUB-offline.html LovestSUB-dist.zip > SHA256SUMS.txt)
+          ls -lh release-assets
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          cat > release-notes.md <<'EOF'
+          ## LovestSUB · Mihomo 多源订阅可视化融合器
+
+          100% 纯浏览器本地运行，零后端上传，适用于 **FlClash、Clash Verge / Verge Rev、Clash Party / Mihomo Party、Clash Mi、OpenClash（Meta 内核）、Bettbox** 等所有 Mihomo 内核客户端。
+
+          ### 下载即用
+          - **`LovestSUB-offline.html`（推荐）**：单文件纯净离线网页，下载后直接双击在浏览器中打开即可永久离线使用。
+          - **`LovestSUB-dist.zip`**：纯静态站点压缩包，解压后可直接部署到 Nginx / Caddy / Cloudflare Pages / 任意静态托管。
+          - **`SHA256SUMS.txt`**：发布产物 SHA-256 校验值。
+
+          ### 在线使用
+          - GitHub Pages 静态站点：https://lovest20018.github.io/LovesSub/（打开后亦可在页面顶部一键下载离线单文件版）
+          EOF
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" \
+              release-assets/LovestSUB-offline.html \
+              release-assets/LovestSUB-dist.zip \
+              release-assets/SHA256SUMS.txt \
+              --clobber
+          else
+            gh release create "$RELEASE_TAG" \
+              release-assets/LovestSUB-offline.html \
+              release-assets/LovestSUB-dist.zip \
+              release-assets/SHA256SUMS.txt \
+              --title "LovestSUB $RELEASE_TAG" \
+              --notes-file release-notes.md
+          fi

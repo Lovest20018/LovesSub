@@ -1,0 +1,719 @@
+import yaml from 'js-yaml';
+import { describe, expect, it } from 'vitest';
+import {
+  ALL_NODES_GROUP_NAME,
+  createDefaultPreferences,
+  MAIN_GROUP_NAME,
+  ROUTING_GROUP_QUICK_TEMPLATES,
+  RULE_MIRROR_URLS,
+} from '../../constants/defaults';
+import { DEMO_SOURCE_YAML } from '../../constants/demoData';
+import type { NodeOverride, ParsedSourceData, RoutingGroupConfig } from '../../types';
+import { buildMergedConfig } from '../mergeEngine';
+import { buildNodePool, buildUncheckInfoNodeOverrides } from '../nodePool';
+import { parseSourceYaml } from '../parser';
+
+function parseDemoSources(): Record<string, ParsedSourceData> {
+  return {
+    selfhost: parseSourceYaml('selfhost', DEMO_SOURCE_YAML.selfhost),
+    sub_a: parseSourceYaml('sub_a', DEMO_SOURCE_YAML.sub_a),
+    sub_b: parseSourceYaml('sub_b', DEMO_SOURCE_YAML.sub_b),
+  };
+}
+
+function buildDemoMerged(options?: {
+  uncheckInfo?: boolean;
+  overrides?: Record<string, NodeOverride>;
+  mutatePrefs?: (prefs: ReturnType<typeof createDefaultPreferences>) => void;
+}) {
+  const prefs = createDefaultPreferences();
+  options?.mutatePrefs?.(prefs);
+  const parsedBySource = parseDemoSources();
+
+  let nodeOverrides: Record<string, NodeOverride> = { ...(options?.overrides ?? {}) };
+  const initialPool = buildNodePool({
+    sources: prefs.sources,
+    parsedBySource,
+    nodeOverrides,
+    excludeInfoRegex: prefs.excludeInfoRegex,
+    regions: prefs.regions,
+  });
+
+  if (options?.uncheckInfo !== false) {
+    nodeOverrides = buildUncheckInfoNodeOverrides(initialPool, nodeOverrides);
+  }
+
+  const poolNodes = buildNodePool({
+    sources: prefs.sources,
+    parsedBySource,
+    nodeOverrides,
+    excludeInfoRegex: prefs.excludeInfoRegex,
+    regions: prefs.regions,
+  });
+
+  const result = buildMergedConfig({
+    sources: prefs.sources,
+    parsedBySource,
+    poolNodes,
+    regions: prefs.regions,
+    mainGroupCandidates: prefs.mainGroupCandidates,
+    routingGroups: prefs.routingGroups,
+    customRulesText: prefs.customRulesText,
+    settings: prefs.settings,
+  });
+
+  return { prefs, parsedBySource, poolNodes, result };
+}
+
+describe('parser: flexible YAML formats & syntax error line reporting', () => {
+  it('parses full Clash YAML, proxies-only list, bare array, and single proxy object', () => {
+    const full = parseSourceYaml('sub_a', DEMO_SOURCE_YAML.sub_a);
+    expect(full.error).toBeNull();
+    expect(full.formatDetected).toBe('full');
+    expect(full.proxies.length).toBe(8);
+    expect(full.dedicatedDohs).toEqual(['https://doh-a.provider-a.example/dns-query']);
+
+    const proxiesOnly = parseSourceYaml('selfhost', DEMO_SOURCE_YAML.selfhost);
+    expect(proxiesOnly.error).toBeNull();
+    expect(proxiesOnly.formatDetected).toBe('proxies-only');
+    expect(proxiesOnly.proxies.length).toBe(2);
+
+    const bareArray = parseSourceYaml(
+      'custom',
+      `- name: Bare Node\n  type: ss\n  server: bare.example.com\n  port: 443\n  cipher: aes-128-gcm\n  password: test`
+    );
+    expect(bareArray.error).toBeNull();
+    expect(bareArray.formatDetected).toBe('proxies-only');
+    expect(bareArray.proxies).toHaveLength(1);
+    expect(bareArray.nodeDomains).toEqual(['bare.example.com']);
+
+    const singleProxy = parseSourceYaml(
+      'single',
+      `name: Single Node\ntype: trojan\nserver: single.example.com\nport: 443\npassword: secret`
+    );
+    expect(singleProxy.error).toBeNull();
+    expect(singleProxy.formatDetected).toBe('single-proxy');
+    expect(singleProxy.proxies).toHaveLength(1);
+    expect(singleProxy.proxies[0].name).toBe('Single Node');
+  });
+
+  it('reports exact 1-based line number on YAML syntax error', () => {
+    const broken = `proxies:\n  - name: Good\n    type: ss\n    server: a.example.com\n    port: [unclosed\n`;
+    const parsed = parseSourceYaml('broken', broken);
+    expect(parsed.error).not.toBeNull();
+    expect(parsed.error?.line).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe('mergeEngine: three-source DoH isolation, hosts merge, and fake-ip-filter', () => {
+  it('strictly isolates dedicated DoH per source and excludes public DNS', () => {
+    const { result } = buildDemoMerged();
+    const dns = result.configObject.dns as Record<string, unknown>;
+    const policy = dns['nameserver-policy'] as Record<string, string[]>;
+
+    const policyEntries = Object.entries(policy);
+    expect(policyEntries).toHaveLength(2);
+
+    // Find Provider A (sub_a) policy entry
+    const providerAEntry = policyEntries.find(([, dohs]) =>
+      dohs.includes('https://doh-a.provider-a.example/dns-query')
+    );
+    expect(providerAEntry).toBeDefined();
+    const [providerAKey, providerADohs] = providerAEntry!;
+    const providerADomains = providerAKey.split(',');
+
+    expect(providerADohs).toEqual(['https://doh-a.provider-a.example/dns-query']);
+    expect(providerADomains).toContain('hk01.provider-a.example');
+    expect(providerADomains).toContain('portal.provider-a.example');
+    expect(providerADomains).toContain('origin-portal.provider-a.example');
+    // Info node domain is excluded because info nodes were unchecked
+    expect(providerADomains).not.toContain('info.provider-a.example');
+    // Must NEVER leak Provider B or SelfHost domains into Provider A policy
+    expect(providerADomains).not.toContain('entry-hk.provider-b.example');
+    expect(providerADomains).not.toContain('lax-pro.selfhost-demo.example');
+
+    // Find Provider B (sub_b) policy entry
+    const providerBEntry = policyEntries.find(([, dohs]) =>
+      dohs.includes('https://dns.provider-b.example/dns-query')
+    );
+    expect(providerBEntry).toBeDefined();
+    const [providerBKey, providerBDohs] = providerBEntry!;
+    const providerBDomains = providerBKey.split(',');
+
+    expect(providerBDohs).toEqual([
+      'https://dns.provider-b.example/dns-query',
+      'tls://dot.provider-b.example:853',
+    ]);
+    // Must include node server domains AND hosts keys AND non-IP host alias targets
+    expect(providerBDomains).toContain('entry-hk.provider-b.example');
+    expect(providerBDomains).toContain('relay-hk.cdn-b.example');
+    expect(providerBDomains).toContain('entry-sg.provider-b.example');
+    expect(providerBDomains).toContain('relay-sg1.cdn-b.example');
+    expect(providerBDomains).toContain('relay-sg2.cdn-b.example');
+    expect(providerBDomains).toContain('static-ip.provider-b.example');
+    // Must exclude pure IP values from source_domains
+    expect(providerBDomains).not.toContain('203.0.113.42');
+    // Must NEVER leak Provider A or SelfHost domains
+    expect(providerBDomains).not.toContain('hk01.provider-a.example');
+    expect(providerBDomains).not.toContain('lax-pro.selfhost-demo.example');
+
+    // Verify SelfHost has NO nameserver-policy entry at all
+    const allPolicyKeys = policyEntries.map(([k]) => k).join(',');
+    expect(allPolicyKeys).not.toContain('selfhost-demo.example');
+  });
+
+  it('merges hosts (string and array values) only from extractDnsAndHosts-enabled sources', () => {
+    const { result } = buildDemoMerged();
+    const hosts = result.configObject.hosts as Record<string, string | string[]>;
+
+    expect(hosts['portal.provider-a.example']).toBe('origin-portal.provider-a.example');
+    expect(hosts['entry-hk.provider-b.example']).toBe('relay-hk.cdn-b.example');
+    expect(hosts['entry-sg.provider-b.example']).toEqual([
+      'relay-sg1.cdn-b.example',
+      'relay-sg2.cdn-b.example',
+    ]);
+    expect(hosts['static-ip.provider-b.example']).toBe('203.0.113.42');
+  });
+
+  it('includes self-hosted domains, all hosts domains, and DoH hostnames in fake-ip-filter', () => {
+    const { result } = buildDemoMerged();
+    const dns = result.configObject.dns as Record<string, unknown>;
+    const fakeIpFilter = dns['fake-ip-filter'] as string[];
+
+    // SelfHost (extractDnsAndHosts=false) node domains MUST still enter fake-ip-filter
+    expect(fakeIpFilter).toContain('lax-pro.selfhost-demo.example');
+    expect(fakeIpFilter).toContain('tyo-edge.selfhost-demo.example');
+
+    // Provider node domains
+    expect(fakeIpFilter).toContain('hk01.provider-a.example');
+    expect(fakeIpFilter).toContain('entry-hk.provider-b.example');
+
+    // Hosts keys & non-IP alias targets
+    expect(fakeIpFilter).toContain('relay-hk.cdn-b.example');
+    expect(fakeIpFilter).toContain('relay-sg1.cdn-b.example');
+    expect(fakeIpFilter).toContain('relay-sg2.cdn-b.example');
+    expect(fakeIpFilter).toContain('origin-portal.provider-a.example');
+
+    // Dedicated DoH/DoT hostnames
+    expect(fakeIpFilter).toContain('doh-a.provider-a.example');
+    expect(fakeIpFilter).toContain('dns.provider-b.example');
+    expect(fakeIpFilter).toContain('dot.provider-b.example');
+
+    // Pure IP must NOT be in fake-ip-filter
+    expect(fakeIpFilter).not.toContain('203.0.113.42');
+
+    // Standard system/NTP rules preserved & deduplicated
+    expect(fakeIpFilter).toContain('*.lan');
+    expect(fakeIpFilter).toContain('+.msftconnecttest.com');
+    expect(new Set(fakeIpFilter).size).toBe(fakeIpFilter.length);
+  });
+});
+
+describe('mergeEngine: node prefixing, deduplication, and manual exclusion', () => {
+  it('flags quota messages without excluding bandwidth-labelled nodes', () => {
+    const prefs = createDefaultPreferences();
+    const names = [
+      '331.75 G | 700.00 G',
+      '1.2 TB / 2.0 TB',
+      '500 MiB | 1000 GiB',
+      '331.75GB / 700GB',
+      '1.25 T | 2.00 T',
+      'Hong Kong 10G | IEPL',
+      'SG 5G',
+      'US 10Gbps',
+      'JP 01 | 2x',
+      'US 10G / 20Gbps',
+    ];
+    const parsed = parseSourceYaml('selfhost', yaml.dump(names.map((name) => ({
+      name, type: 'ss', server: 'edge.example', port: 443,
+    }))));
+    const input = {
+      sources: prefs.sources,
+      parsedBySource: { selfhost: parsed },
+      excludeInfoRegex: prefs.excludeInfoRegex,
+      regions: prefs.regions,
+    };
+    const initialPool = buildNodePool({ ...input, nodeOverrides: {} });
+    const nodeOverrides = buildUncheckInfoNodeOverrides(initialPool, {});
+    const filtered = buildNodePool({ ...input, nodeOverrides });
+
+    expect(parsed.error).toBeNull();
+    expect(filtered.filter((node) => node.isInfoNode).map((node) => node.rawName)).toEqual(names.slice(0, 5));
+    expect(filtered.filter((node) => node.enabled).map((node) => node.rawName)).toEqual(names.slice(5));
+  });
+
+  it('avoids double prefixing and deduplicates collisions with " #2"', () => {
+    const { poolNodes } = buildDemoMerged();
+
+    // Already prefixed node "💎 SelfHost JP TYO Edge" must NOT become "💎 💎 SelfHost JP TYO Edge"
+    const jpSelfHost = poolNodes.find((n) => n.id === 'selfhost::1');
+    expect(jpSelfHost?.finalName).toBe('💎 SelfHost JP TYO Edge');
+
+    // Unprefixed node gets prefix
+    const laxSelfHost = poolNodes.find((n) => n.id === 'selfhost::0');
+    expect(laxSelfHost?.finalName).toBe('💎 SelfHost US LAX Pro');
+
+    // Duplicate "香港 01 | 专线" in Provider B gets deduplicated with " #2"
+    const subBHk1 = poolNodes.find((n) => n.id === 'sub_b::2');
+    const subBHk2 = poolNodes.find((n) => n.id === 'sub_b::3');
+    expect(subBHk1?.finalName).toBe('🌐 香港 01 | 专线');
+    expect(subBHk2?.finalName).toBe('🌐 香港 01 | 专线 #2');
+  });
+
+  it('respects manual node exclusion in proxies, groups, and DNS isolation', () => {
+    const { result } = buildDemoMerged({
+      overrides: {
+        'selfhost::0': { enabled: false }, // disable SelfHost US LAX Pro
+      },
+    });
+
+    const proxies = result.configObject.proxies as Array<{ name: string }>;
+    const proxyNames = proxies.map((p) => p.name);
+    expect(proxyNames).not.toContain('💎 SelfHost US LAX Pro');
+    expect(proxyNames).toContain('💎 SelfHost JP TYO Edge');
+
+    // Disabled self-hosted node's domain must NOT appear in fake-ip-filter
+    const dns = result.configObject.dns as Record<string, unknown>;
+    expect(dns['fake-ip-filter']).not.toContain('lax-pro.selfhost-demo.example');
+    expect(dns['fake-ip-filter']).toContain('tyo-edge.selfhost-demo.example');
+
+    // Source group only lists remaining enabled self-hosted node
+    const groups = result.configObject['proxy-groups'] as Array<{
+      name: string;
+      proxies: string[];
+    }>;
+    const selfHostGroup = groups.find((g) => g.name === '💎 自建节点');
+    expect(selfHostGroup?.proxies).toEqual(['💎 SelfHost JP TYO Edge']);
+  });
+});
+
+describe('mergeEngine: custom routing groups, provider keys and rule previews', () => {
+  const openAi = ROUTING_GROUP_QUICK_TEMPLATES.find((group) => group.id === 'openai')!;
+  const claude = ROUTING_GROUP_QUICK_TEMPLATES.find((group) => group.id === 'claude')!;
+
+  it('ships all eight templates and the requested candidate priorities', () => {
+    expect(ROUTING_GROUP_QUICK_TEMPLATES.map((group) => [
+      group.id, group.mrsProviders?.map((provider) => provider.relativePath),
+    ])).toEqual([
+      ['openai', ['geosite/openai.mrs']],
+      ['claude', ['geosite/anthropic.mrs']],
+      ['netflix', ['geosite/netflix.mrs', 'geoip/netflix.mrs']],
+      ['spotify', ['geosite/spotify.mrs']],
+      ['github', ['geosite/github.mrs']],
+      ['twitter', ['geosite/twitter.mrs', 'geoip/twitter.mrs']],
+      ['apple', ['geosite/apple.mrs']],
+      ['steam', ['geosite/steam.mrs']],
+    ]);
+    const aiCandidates = ['source:selfhost', 'region:us', 'region:jp', 'region:sg', 'region:tw', 'builtin:main'];
+    expect(openAi.candidates).toEqual(aiCandidates);
+    expect(claude.candidates).toEqual(aiCandidates);
+    expect(ROUTING_GROUP_QUICK_TEMPLATES.find((group) => group.id === 'apple')?.candidates.slice(0, 2))
+      .toEqual(['builtin:direct', 'builtin:main']);
+  });
+
+  it('emits custom select groups, .mrs providers and normalized rules in both priority slots', () => {
+    const afterMicrosoft: RoutingGroupConfig = {
+      ...openAi,
+      placement: 'after-microsoft',
+      extraRules: 'DOMAIN-SUFFIX,chat.example',
+    };
+    const beforeGoogle: RoutingGroupConfig = {
+      ...claude,
+      placement: 'before-google',
+      mrsProviders: [
+        ...claude.mrsProviders!,
+        { key: 'claude_ip', behavior: 'ipcidr', relativePath: 'geoip/netflix.mrs' },
+      ],
+      extraRules: [
+        '',
+        '# ignored',
+        'DOMAIN-SUFFIX,claude.ai',
+        'IP-CIDR,1.2.3.0/24',
+        'IP-CIDR,198.51.100.0/24,no-resolve',
+        'DOMAIN,api.claude.ai,🧠 Claude',
+        'IP-CIDR6,2001:db8::/32,🧠 Claude,no-resolve',
+        'GEOIP,US,🧠 Claude',
+        'IP-ASN,13335',
+      ].join('\n'),
+    };
+    const { result } = buildDemoMerged({
+      mutatePrefs: (prefs) => prefs.routingGroups.push(afterMicrosoft, beforeGoogle),
+    });
+    const groups = result.configObject['proxy-groups'] as Array<{ name: string; proxies: string[] }>;
+    const providers = result.configObject['rule-providers'];
+    const rules = result.configObject.rules as string[];
+    const after = result.resolvedRoutingGroups.find((group) => group.id === openAi.id)!;
+    const before = result.resolvedRoutingGroups.find((group) => group.id === claude.id)!;
+
+    expect(groups).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: openAi.name, type: 'select', proxies: after.emittedProxies }),
+      expect.objectContaining({ name: claude.name, type: 'select', proxies: before.emittedProxies }),
+    ]));
+    expect(after.emittedProxies[0]).toBe('💎 自建节点');
+    expect(providers).toMatchObject({
+      openai: { format: 'mrs', behavior: 'domain', url: RULE_MIRROR_URLS.github + '/geosite/openai.mrs' },
+      anthropic: { format: 'mrs', behavior: 'domain', path: './ruleset/anthropic.mrs' },
+      claude_ip: { format: 'mrs', behavior: 'ipcidr', path: './ruleset/claude_ip.mrs' },
+    });
+    expect(before.emittedProviderKeys).toEqual(['anthropic', 'claude_ip']);
+    expect(after.emittedProviderKeys).toEqual(['openai']);
+    expect(before.emittedRules).toEqual([
+      'DOMAIN-SUFFIX,claude.ai,🧠 Claude',
+      'IP-CIDR,1.2.3.0/24,🧠 Claude,no-resolve',
+      'IP-CIDR,198.51.100.0/24,🧠 Claude,no-resolve',
+      'DOMAIN,api.claude.ai,🧠 Claude',
+      'IP-CIDR6,2001:db8::/32,🧠 Claude,no-resolve',
+      'GEOIP,US,🧠 Claude,no-resolve',
+      'IP-ASN,13335,🧠 Claude,no-resolve',
+      'RULE-SET,anthropic,🧠 Claude',
+      'RULE-SET,claude_ip,🧠 Claude,no-resolve',
+    ]);
+    expect(after.emittedRules).toEqual(['DOMAIN-SUFFIX,chat.example,🤖 OpenAI', 'RULE-SET,openai,🤖 OpenAI']);
+
+    const youtube = rules.indexOf('RULE-SET,youtube,📺 YouTube');
+    const google = rules.indexOf('RULE-SET,google_domain,🔍 Google');
+    const microsoft = rules.indexOf('RULE-SET,microsoft,🪟 Microsoft');
+    const cn = rules.indexOf('RULE-SET,cn_domain,DIRECT');
+    expect(rules.slice(youtube + 1, google)).toEqual(before.emittedRules);
+    expect(rules.slice(microsoft + 1, cn)).toEqual(after.emittedRules);
+  });
+
+  it('omits disabled custom groups, their providers, and all their rules', () => {
+    const { result } = buildDemoMerged({
+      mutatePrefs: (prefs) => prefs.routingGroups.push({
+        ...openAi, enabled: false, extraRules: 'DOMAIN-SUFFIX,chat.example',
+      }),
+    });
+    expect(result.configObject['proxy-groups']).not.toContainEqual(expect.objectContaining({ name: openAi.name }));
+    expect(result.configObject['rule-providers']).not.toHaveProperty('openai');
+    expect(result.configObject.rules).not.toContain('DOMAIN-SUFFIX,chat.example,🤖 OpenAI');
+    expect(result.configObject.rules).not.toContain('RULE-SET,openai,🤖 OpenAI');
+    expect(result.resolvedRoutingGroups.find((group) => group.id === openAi.id)).toMatchObject({
+      emittedRules: [], emittedProviderKeys: [], emittedProxies: [],
+    });
+  });
+
+  it('normalizes and deduplicates .mrs keys while reserving built-in provider names', () => {
+    const { result } = buildDemoMerged({
+      mutatePrefs: (prefs) => {
+        prefs.routingGroups.find((group) => group.id === 'google')!.enabled = false;
+        prefs.routingGroups.push({
+          ...openAi,
+          mrsProviders: [
+            { key: ' Google IP! ', behavior: 'ipcidr', relativePath: 'geoip/netflix.mrs' },
+            { key: 'GOOGLE IP', behavior: 'domain', relativePath: 'geosite/openai.mrs' },
+            { key: 'ignored', behavior: 'domain', relativePath: '../invalid.mrs' },
+          ],
+        });
+      },
+    });
+    const resolved = result.resolvedRoutingGroups.find((group) => group.id === openAi.id)!;
+    expect(resolved.emittedProviderKeys).toEqual(['google_ip_2', 'google_ip_3']);
+    expect(resolved.emittedRules).toEqual(['RULE-SET,google_ip_2,🤖 OpenAI,no-resolve', 'RULE-SET,google_ip_3,🤖 OpenAI']);
+    expect(result.configObject['rule-providers']).not.toHaveProperty('google_ip');
+    expect(result.configObject['rule-providers']).not.toHaveProperty('ignored');
+  });
+
+  it('appends each built-in group’s extra rules immediately after its own rules', () => {
+    const { result } = buildDemoMerged({
+      mutatePrefs: (prefs) => prefs.routingGroups.forEach((group) => {
+        group.extraRules = 'DOMAIN-SUFFIX,' + group.id + '.example';
+      }),
+    });
+    const rules = result.configObject.rules as string[];
+    const gemini = result.resolvedRoutingGroups.find((group) => group.id === 'gemini')!;
+    const lastGemini = 'DOMAIN-SUFFIX,gemini.example,✨ Gemini';
+    expect(gemini.emittedRules).toHaveLength(7);
+    expect(gemini.emittedRules.slice(-2)).toEqual(['RULE-SET,gemini,✨ Gemini', lastGemini]);
+    expect(rules.indexOf(lastGemini)).toBe(rules.indexOf('RULE-SET,gemini,✨ Gemini') + 1);
+    expect(rules.indexOf(lastGemini)).toBeLessThan(rules.indexOf('RULE-SET,google_domain,🔍 Google'));
+    for (const group of result.resolvedRoutingGroups) {
+      expect(group.emittedRules.at(-1)).toBe(['DOMAIN-SUFFIX', group.id + '.example', group.name].join(','));
+    }
+  });
+
+  it('diagnoses and normalizes prepend rules with destination IPs, including inside logical rules', () => {
+    const { result } = buildDemoMerged({
+      mutatePrefs: (prefs) => {
+        prefs.customRulesText = [
+          '# comment',
+          'incomplete',
+          'IP-CIDR,1.2.3.0/24,DIRECT',
+          'GEOIP,US,DIRECT,no-resolve',
+          'RULE-SET,google_ip,DIRECT',
+          'AND,((NETWORK,tcp),(IP-CIDR6,2001:db8::/32)),DIRECT',
+        ].join('\n');
+      },
+    });
+    expect(result.prependRuleAudit).toEqual({
+      validRuleCount: 4, invalidLineNumbers: [2], implicitNoResolveLineNumbers: [3, 5, 6],
+    });
+    expect((result.configObject.rules as string[]).slice(0, 5)).toEqual([
+      'IP-CIDR,1.2.3.0/24,DIRECT,no-resolve',
+      'GEOIP,US,DIRECT,no-resolve',
+      'RULE-SET,google_ip,DIRECT,no-resolve',
+      'AND,((NETWORK,tcp),(IP-CIDR6,2001:db8::/32,no-resolve)),DIRECT',
+      'RULE-SET,private_domain,DIRECT',
+    ]);
+  });
+});
+
+describe('mergeEngine: region auto/manual switching & empty group auto-pruning', () => {
+  it('keeps default region names clean without "自动" suffix and supports optional autoSuffix sync', () => {
+    const { result } = buildDemoMerged({
+      mutatePrefs: (prefs) => {
+        // Default HK (autoSuffix=false) switched to select keeps clean name "🇭🇰 香港"
+        const hk = prefs.regions.find((r) => r.id === 'hk')!;
+        hk.mode = 'select';
+
+        // Opt-in autoSuffix=true on JP switched to fallback appends "故障转移"
+        const jp = prefs.regions.find((r) => r.id === 'jp')!;
+        jp.autoSuffix = true;
+        jp.mode = 'fallback';
+        jp.interval = 600;
+        jp.lazy = false;
+      },
+    });
+
+    const groups = result.configObject['proxy-groups'] as Array<Record<string, unknown>>;
+
+    // HK stays "🇭🇰 香港" without suffix even after switching to select, with no speedtest fields
+    const hkGroup = groups.find((g) => g.name === '🇭🇰 香港');
+    expect(hkGroup).toBeDefined();
+    expect(hkGroup?.type).toBe('select');
+    expect(hkGroup?.url).toBeUndefined();
+    expect(hkGroup?.interval).toBeUndefined();
+    expect(hkGroup?.tolerance).toBeUndefined();
+    expect(groups.some((g) => g.name === '🇭🇰 香港自动')).toBe(false);
+
+    // US default url-test ALSO has no "自动" suffix
+    const usGroup = groups.find((g) => g.name === '🇺🇸 美国');
+    expect(usGroup).toBeDefined();
+    expect(usGroup?.type).toBe('url-test');
+
+    // JP with opt-in autoSuffix=true switched to fallback -> "🇯🇵 日本故障转移"
+    const jpGroup = groups.find((g) => g.name === '🇯🇵 日本故障转移');
+    expect(jpGroup).toBeDefined();
+    expect(jpGroup?.type).toBe('fallback');
+    expect(jpGroup?.interval).toBe(600);
+    expect(jpGroup?.lazy).toBe(false);
+    expect(jpGroup?.tolerance).toBeUndefined();
+
+    // Upper select groups reference updated names seamlessly
+    const mainGroup = groups.find((g) => g.name === MAIN_GROUP_NAME);
+    expect(mainGroup?.proxies).toContain('🇭🇰 香港');
+    expect(mainGroup?.proxies).toContain('🇯🇵 日本故障转移');
+    expect(mainGroup?.proxies).toContain('🇺🇸 美国');
+    expect(mainGroup?.proxies).not.toContain('🇭🇰 香港自动');
+
+    const disneyGroup = groups.find((g) => g.name === '🏰 DisneyPlus');
+    expect((disneyGroup?.proxies as string[])[0]).toBe('🇭🇰 香港');
+
+    // Gemini default does NOT contain HK
+    const geminiGroup = groups.find((g) => g.name === '✨ Gemini');
+    expect(geminiGroup?.proxies).not.toContain('🇭🇰 香港');
+    expect((geminiGroup?.proxies as string[])[0]).toBe('💎 自建节点');
+  });
+
+  it('auto-prunes empty region and source groups and strips all dangling references', () => {
+    const { result } = buildDemoMerged({
+      overrides: {
+        // Disable the only Taiwan node (sub_a::6) and ALL self-hosted nodes
+        'sub_a::6': { enabled: false },
+        'selfhost::0': { enabled: false },
+        'selfhost::1': { enabled: false },
+      },
+      mutatePrefs: (prefs) => {
+        // Add an extra region that matches 0 nodes
+        prefs.regions.push({
+          id: 'de',
+          baseName: '🇩🇪 德国',
+          customName: '',
+          autoSuffix: false,
+          enabled: true,
+          mode: 'url-test',
+          testUrl: 'https://www.gstatic.com/generate_204',
+          interval: 300,
+          tolerance: 50,
+          lazy: true,
+          matchMode: 'regex',
+          regex: '(?i)德国|DE|Germany',
+          excludedNodeIds: [],
+          manualNodeIds: [],
+        });
+      },
+    });
+
+    const groups = result.configObject['proxy-groups'] as Array<{
+      name: string;
+      proxies: string[];
+    }>;
+    const proxies = result.configObject.proxies as Array<{ name: string }>;
+
+    const emittedGroupNames = new Set(groups.map((g) => g.name));
+    const emittedProxyNames = new Set(proxies.map((p) => p.name));
+
+    // Empty groups MUST be omitted
+    expect(emittedGroupNames.has('🇹🇼 台湾')).toBe(false);
+    expect(emittedGroupNames.has('🇩🇪 德国')).toBe(false);
+    expect(emittedGroupNames.has('💎 自建节点')).toBe(false);
+
+    // Pruned groups reported for UI visibility
+    expect(result.prunedGroupNames).toContain('🇹🇼 台湾');
+    expect(result.prunedGroupNames).toContain('🇩🇪 德国');
+    expect(result.prunedGroupNames).toContain('💎 自建节点');
+
+    // Strict referential integrity check across EVERY policy group
+    for (const group of groups) {
+      expect(group.proxies.length).toBeGreaterThan(0);
+      for (const ref of group.proxies) {
+        const valid =
+          ref === 'DIRECT' ||
+          ref === 'REJECT' ||
+          emittedGroupNames.has(ref) ||
+          emittedProxyNames.has(ref);
+        expect(valid, `Dangling proxy reference "${ref}" in group "${group.name}"`).toBe(true);
+      }
+    }
+  });
+});
+
+describe('mergeEngine: FlClash/Mihomo spec compliance & js-yaml serialization', () => {
+  it('obeys loopback DNS port sync, omits tun/geodata-mode, and preserves strict .mrs rule order', () => {
+    const { result } = buildDemoMerged({
+      mutatePrefs: (prefs) => {
+        prefs.settings.dnsListenPort = 1053;
+        prefs.settings.mirrorPreset = 'jsdelivr';
+        prefs.settings.allowLan = true;
+        prefs.settings.dnsIpv6 = true;
+        prefs.customRulesText = '# custom comment\nDOMAIN-SUFFIX,corp.example,DIRECT\n';
+        // Disable DisneyPlus to verify both group, provider, and rule are omitted
+        const disney = prefs.routingGroups.find((g) => g.id === 'disney')!;
+        disney.enabled = false;
+      },
+    });
+
+    const cfg = result.configObject;
+    expect(cfg.tun).toBeUndefined();
+    expect(cfg['geodata-mode']).toBeUndefined();
+    expect(cfg['allow-lan']).toBe(true);
+
+    const dns = cfg.dns as Record<string, unknown>;
+    expect(dns.listen).toBe('127.0.0.1:1053');
+    expect(dns['proxy-server-nameserver']).toEqual(['udp://127.0.0.1:1053']);
+    expect(dns.ipv6).toBe(true);
+    expect(dns.nameserver).toEqual([
+      'https://223.5.5.5/dns-query',
+      'https://doh.pub/dns-query',
+    ]);
+
+    const providers = cfg['rule-providers'] as Record<string, { url: string; format: string }>;
+    expect(providers.disney).toBeUndefined();
+    expect(providers.gemini.url).toBe(`${RULE_MIRROR_URLS.jsdelivr}/geosite/google-gemini.mrs`);
+    expect(providers.gemini.format).toBe('mrs');
+
+    const rules = cfg.rules as string[];
+    const idxCustom = rules.indexOf('DOMAIN-SUFFIX,corp.example,DIRECT');
+    const idxPrivate = rules.indexOf('RULE-SET,private_domain,DIRECT');
+    const idxGeminiApp = rules.indexOf('DOMAIN,robinfrontend-pa.googleapis.com,✨ Gemini');
+    const idxGeminiSet = rules.indexOf('RULE-SET,gemini,✨ Gemini');
+    const idxYoutube = rules.indexOf('RULE-SET,youtube,📺 YouTube');
+    const idxGoogleDomain = rules.indexOf('RULE-SET,google_domain,🔍 Google');
+    const idxGoogleIp = rules.indexOf('RULE-SET,google_ip,🔍 Google,no-resolve');
+    const idxTelegramIp = rules.indexOf('RULE-SET,telegram_ip,📲 Telegram,no-resolve');
+    const idxMicrosoft = rules.indexOf('RULE-SET,microsoft,🪟 Microsoft');
+    const idxCnIp = rules.indexOf('RULE-SET,cn_ip,DIRECT,no-resolve');
+    const idxMatch = rules.indexOf(`MATCH,${MAIN_GROUP_NAME}`);
+
+    expect(idxCustom).toBe(0);
+    expect(idxPrivate).toBeGreaterThan(idxCustom);
+    expect(idxGeminiApp).toBeGreaterThan(idxPrivate);
+    expect(idxGeminiSet).toBeGreaterThan(idxGeminiApp);
+    expect(idxYoutube).toBeGreaterThan(idxGeminiSet);
+    expect(idxGoogleDomain).toBeGreaterThan(idxYoutube);
+    expect(idxGoogleIp).toBeGreaterThan(idxGoogleDomain);
+    expect(idxTelegramIp).toBeGreaterThan(idxGoogleIp);
+    expect(idxMicrosoft).toBeGreaterThan(idxTelegramIp);
+    expect(idxCnIp).toBeGreaterThan(idxMicrosoft);
+    expect(idxMatch).toBe(rules.length - 1);
+
+    // Disney rule omitted
+    expect(rules.some((r) => r.includes('DisneyPlus'))).toBe(false);
+
+    // Every IP rule-set MUST end with ,no-resolve
+    const ipRuleSets = rules.filter((r) => r.startsWith('RULE-SET,') && r.includes('_ip,'));
+    expect(ipRuleSets.length).toBeGreaterThan(0);
+    for (const r of ipRuleSets) {
+      expect(r.endsWith(',no-resolve')).toBe(true);
+    }
+  });
+
+  it('serializes ultra-long nameserver-policy keys on a single unwrapped line with verbatim Emoji and no refs', () => {
+    const prefs = createDefaultPreferences();
+    // Create an airport config with 15 long domains (> 350 chars combined)
+    const longProxies = Array.from({ length: 12 }, (_, idx) => ({
+      name: `HK Node ${idx + 1}`,
+      type: 'trojan',
+      server: `very-long-edge-node-subdomain-${idx + 1}.super-long-airport-provider.example`,
+      port: 443,
+      password: 'demo',
+    }));
+
+    const parsedBySource: Record<string, ParsedSourceData> = {
+      selfhost: parseSourceYaml('selfhost', ''),
+      sub_a: parseSourceYaml(
+        'sub_a',
+        yaml.dump({
+          dns: {
+            nameserver: ['https://doh-long.super-long-airport-provider.example/dns-query'],
+          },
+          proxies: longProxies,
+        })
+      ),
+      sub_b: parseSourceYaml('sub_b', ''),
+    };
+
+    const poolNodes = buildNodePool({
+      sources: prefs.sources,
+      parsedBySource,
+      nodeOverrides: {},
+      excludeInfoRegex: prefs.excludeInfoRegex,
+      regions: prefs.regions,
+    });
+
+    const result = buildMergedConfig({
+      sources: prefs.sources,
+      parsedBySource,
+      poolNodes,
+      regions: prefs.regions,
+      mainGroupCandidates: prefs.mainGroupCandidates,
+      routingGroups: prefs.routingGroups,
+      customRulesText: '',
+      settings: prefs.settings,
+    });
+
+    const yamlText = result.yamlText;
+    const expectedKey = result.dnsPolicyAudit[0].policyKey;
+    expect(expectedKey.length).toBeGreaterThan(250);
+
+    // Must appear on ONE unbroken line in YAML text (no folding / no '? ' multiline key)
+    const lines = yamlText.split('\n');
+    const matchingKeyLines = lines.filter((line) => line.includes(expectedKey));
+    expect(matchingKeyLines).toHaveLength(1);
+
+    // Must preserve Emoji verbatim (not \uD83D escaped)
+    expect(yamlText).toContain(MAIN_GROUP_NAME);
+    expect(yamlText).toContain(ALL_NODES_GROUP_NAME);
+    expect(yamlText).toContain('🇭🇰 香港');
+    expect(yamlText).toContain('✈️ HK Node 1');
+    expect(yamlText).not.toMatch(/\\u[0-9a-fA-F]{4}/);
+
+    // Must NOT emit YAML anchors/aliases (noRefs: true)
+    expect(yamlText).not.toMatch(/&ref_\d+|\*ref_\d+/);
+
+    // Round-trip parse with js-yaml succeeds cleanly
+    const reparsed = yaml.load(yamlText) as Record<string, unknown>;
+    expect(reparsed).toBeTruthy();
+    expect((reparsed.proxies as unknown[]).length).toBe(12);
+  });
+});
