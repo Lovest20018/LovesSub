@@ -60,10 +60,11 @@ jobs:
           - **`SHA256SUMS.txt`**：发布产物 SHA-256 校验值。
 
           ### 在线使用
-          - GitHub Pages 静态站点：https://lovest20018.github.io/LovesSub/（打开后亦可在页面顶部一键下载离线单文件版）
+          - GitHub Pages 静态站点：[https://lovest20018.github.io/LovesSub/](https://lovest20018.github.io/LovesSub/) （打开后亦可在页面顶部一键下载离线单文件版）
           EOF
 
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --notes-file release-notes.md
             gh release upload "$RELEASE_TAG" \
               release-assets/LovestSUB-offline.html \
               release-assets/LovestSUB-dist.zip \

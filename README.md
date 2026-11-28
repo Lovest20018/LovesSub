@@ -6,7 +6,7 @@
 
 ## 在线使用与离线下载
 
-- **在线静态网站（GitHub Pages）**：https://lovest20018.github.io/LovesSub/（依然 100% 在本地浏览器运行，零上传；页面右上角支持点击 **「下载离线版」** 直接保存纯净单文件 `LovestSUB-offline.html`）
+- **在线静态网站（GitHub Pages）**：[https://lovest20018.github.io/LovesSub/](https://lovest20018.github.io/LovesSub/) （依然 100% 在本地浏览器运行，零上传；页面右上角支持点击 **「下载离线版」** 直接保存纯净单文件 `LovestSUB-offline.html`）
 - **GitHub Releases 离线包**：前往仓库 [Releases](https://github.com/Lovest20018/LovesSub/releases) 下载 `LovestSUB-offline.html`（双击直接打开使用）或 `LovestSUB-dist.zip`（适合直接托管到静态服务器），并附 `SHA256SUMS.txt` 校验文件。
 
 ## 使用方法
