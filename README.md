@@ -1,42 +1,79 @@
-# LovestSUB · Mihomo 多源订阅融合器
+# LovestSUB · Mihomo 多源订阅可视化融合器
 
-通用 FlClash · Clash Verge · Mihomo Party · Clash Mi · OpenClash · 纯浏览器本地处理
+> **专为「自带私有 DNS / Hosts 的多机场 + 自建节点融合」设计的 100% 纯浏览器本地工具**  
+> 通用 FlClash · Clash Verge / Verge Rev · Clash Party / Mihomo Party · Clash Mi · OpenClash（Meta 内核）· Bettbox
 
-在浏览器中导入多份 Mihomo 订阅，筛选节点、编排策略组，再导出 `mihomo_merged.yaml`。适用于 FlClash、Clash Verge / Verge Rev、Clash Party / Mihomo Party、Clash Mi、OpenClash（Meta 内核）和 Bettbox。
+在浏览器内存中导入多份异构 Mihomo 订阅，可视化筛选节点、编排地区与分流策略组，导出双端通用的 `mihomo_merged.yaml`。全程零后端、零上传，打开网页或双击单文件 HTML 即可离线使用。
+
+---
+
+## 核心特色：与传统订阅合并工具的区别
+
+市面上大多数订阅转换 / 合并工具只负责把多个订阅的 `proxies:` 拼在一起，**一旦遇到自带私有加密 DNS（DoH / DoT / DoQ）或 `hosts` 域名别名调度的机场，往往会出现合并后节点连不上、解析被污染、或多家机场 DNS 互相冲突的问题**。
+
+LovestSUB 针对**私有 DNS 机场融合场景**做了完整的底层处理与可视化诊断：
+
+1. **按来源严格隔离专属私有 DNS（`nameserver-policy`）**  
+   自动识别开启提取的订阅中自带的私有加密 DNS（`https://` / `tls://` / `quic://`，自动剔除阿里、腾讯、Google、Cloudflare 等常见公共 DNS），仅将该来源自身的节点域名与 `hosts` 域名绑定到该来源自己的 DoH，**A 机场域名只走 A 机场私有 DNS，B 机场域名只走 B 机场私有 DNS，普通机场与自建节点走标准公共 DoH**，彻底避免多源串流与污染。
+2. **原生支持 `hosts` 域名别名映射 + 本机回环 DNS 联动**  
+   自动合并各来源顶层 `hosts`（兼容字符串与数组，支持 `entry.example: origin.cdn.example` 域名别名）；针对 Mihomo 内核中 `proxy-server-nameserver` 不直接处理 `hosts` 别名的问题，保留 `dns.listen: 127.0.0.1:<port>` 与 `proxy-server-nameserver: [udp://127.0.0.1:<port>]` 本机回环联动，确保别名调度与按源 DoH 真正生效。
+3. **全来源节点与 DoH 域名自动放行 `fake-ip-filter`**  
+   无论该来源是否开启私有 DNS 提取（包括纯域名自建节点与普通机场），所有已导出节点的非 IP 服务器域名、合并后的 `hosts` 相关域名及专属 DoH 主机名都会自动去重写入 `fake-ip-filter`，避免 Fake-IP 模式下节点建连死循环。
+4. **普通机场开箱兼容，支持逐源精细控制**  
+   不带私有 DNS 的普通机场不会生成多余的 `nameserver-policy` 条目，且每个来源卡片都可独立开关「提取专属 DoH 与 Hosts」；模块四提供只读 **DNS 与 Hosts 隔离诊断面板**，导出前一眼核对每家机场的域名绑定关系。
+
+| 能力对比 | 传统订阅转换 / 手动拼接 | LovestSUB |
+| --- | --- | --- |
+| 私有 DoH / DoT / DoQ 自动提取 | 通常丢弃或全部混用导致串流 | **按来源严格隔离至 `nameserver-policy`** |
+| `hosts` 域名别名 + 回环 DNS | 容易遗漏或被 `proxy-server-nameserver` 绕过 | **自动合并 `hosts` + 本机回环端口联动** |
+| 自建域名 / 节点域名防 Fake-IP | 需手工逐条维护 `fake-ip-filter` | **全来源节点、Hosts、DoH 主机名自动放行** |
+| 隐私与运行形态 | 多依赖第三方转换后端，存在订阅泄露风险 | **100% 纯浏览器内存处理，支持离线单文件 HTML** |
+| 可视化微调与空组保护 | 改文本易出错，易产生空策略组或悬空引用 | **节点/地区/分流组所见即所得，0 节点空组自动裁剪** |
+
+---
 
 ## 在线使用与离线下载
 
 - **在线静态网站（GitHub Pages）**：[https://lovest20018.github.io/LovesSub/](https://lovest20018.github.io/LovesSub/) （依然 100% 在本地浏览器运行，零上传；页面右上角支持点击 **「下载离线版」** 直接保存纯净单文件 `LovestSUB-offline.html`）
 - **GitHub Releases 离线包**：前往仓库 [Releases](https://github.com/Lovest20018/LovesSub/releases) 下载 `LovestSUB-offline.html`（双击直接打开使用）或 `LovestSUB-dist.zip`（适合直接托管到静态服务器），并附 `SHA256SUMS.txt` 校验文件。
 
+---
+
 ## 使用方法
 
-1. 直接打开 `dist/index.html`。将 YAML 拖入来源卡片、选择文件或粘贴原文，也可载入脱敏演示数据。导入成功后可折叠原文。
-2. 在节点池勾选和重命名节点。默认正则会标记「剩余流量」和 `331.75 G | 700.00 G` 等配额提示。
-3. 在模块三设置地区组和候选顺序。内置 Gemini、YouTube、Google、DisneyPlus、Telegram、Microsoft，也可添加 OpenAI、Claude、Netflix、Spotify、GitHub、Twitter / X、Apple、Steam 模板或自定义分流组。
-4. 在「规则明细与补充」查看实际生成的规则，并按行补充。`DOMAIN-SUFFIX,example.com` 可自动补全当前组名，IP 规则会补齐 `no-resolve`。自定义组可放在 YouTube 与 Google 之间，或 Microsoft 之后、国内直连之前。
-5. 在模块四检查回环 DNS、Hosts、Fake-IP 放行和实时 YAML，再复制或下载配置。
+1. 打开在线静态网站或本地单文件 `LovestSUB-offline.html`（构建产物位于 `dist/index.html`）。将 YAML 拖入来源卡片、选择文件或粘贴原文，也可点击右上角载入脱敏演示数据体验完整流程；导入成功后可折叠原文保护屏幕隐私。
+2. 对自带私有 DoH / Hosts 的机场开启该来源卡片的 **「提取专属 DoH 与 Hosts」**，自建节点或无需提取的普通订阅关闭即可。
+3. 在「节点池筛选」勾选或行内重命名节点。默认正则自动识别「剩余流量」「套餐到期」及 `331.75 G | 700.00 G` 等配额信息节点（不误伤 `10G | IEPL` 等带宽标识）。
+4. 在「地区与策略组」设置地区组模式（自动测速 / 故障转移 / 手动选择）与分流组候选顺序。内置 Gemini、YouTube、Google、DisneyPlus、Telegram、Microsoft，并支持一键添加 OpenAI、Claude、Netflix、Spotify、GitHub、Twitter / X、Apple、Steam 模板或自定义分流组（支持 `.mrs` 与组内按行补充规则）。
+5. 在「诊断与导出」核对 `nameserver-policy` 按源隔离、Hosts 别名表、Fake-IP 放行统计与实时 YAML 预览，再复制或下载 `mihomo_merged.yaml`。
 
-## Mihomo 客户端导入指南
+---
 
-订阅自带私有 DoH / Hosts 时，按客户端操作保留配置中的 DNS 设置。网页顶部「导入指南」和模块四均可随时查看步骤。
+## Mihomo 客户端导入指南（自带私有 DNS 机场必读）
+
+> **为什么需要关闭客户端的 DNS 覆写？**  
+> 自带私有 DoH / Hosts 的订阅依赖配置文件中按源隔离的 DNS 解析。若客户端开启了「覆写 DNS」，客户端会强行用公共 DNS 顶掉配置里的 `nameserver-policy`、Hosts 别名与本机回环解析，容易触发公共 DNS 污染，导致节点域名无法解析或连不上。
+
+网页顶部「导入指南」按钮和模块四导出区均可随时查阅各客户端精确步骤：
 
 | 客户端 | 导入操作 |
 | --- | --- |
-| FlClash | 打开「工具」→「进阶设置」→「DNS」，关闭「覆写 DNS」。 |
-| Clash Verge / Verge Rev | 更新至最新版本，正常导入并使用「规则模式」。在设置中关闭「DNS 覆写」，点旁边齿轮关闭「IPv6」。 |
-| Clash Party / Mihomo Party | 正常导入并使用「规则模式」，在面板关闭「DNS 覆写」。 |
-| Clash Mi | 导入时选择「内置不覆写」，并禁用「自动更新」。 |
-| OpenClash（Meta 内核） | 打开「覆写设置」→「DNS 设置」，禁用「自定义上游 DNS 服务器」和「遵守规则」。 |
-| Bettbox | 正常导入本配置即可。 |
+| **FlClash** | 打开「工具」→「进阶设置」→「DNS」，关闭 **「覆写 DNS」**。 |
+| **Clash Verge / Verge Rev** | 更新至最新版本，正常导入并使用「规则模式」；在设置中关闭 **「DNS 覆写」**，点击旁边齿轮关闭 **「IPv6」**。 |
+| **Clash Party / Mihomo Party** | 正常导入并使用「规则模式」，在面板关闭 **「DNS 覆写」**。 |
+| **Clash Mi** | 导入时选择 **「内置不覆写」**，并禁用 **「自动更新」**。 |
+| **OpenClash（Meta 内核）** | 打开「覆写设置」→「DNS 设置」，禁用 **「自定义上游 DNS 服务器」** 和 **「遵守规则」**。 |
+| **Bettbox** | 正常导入本配置即可。 |
 
-私有 DoH / Hosts 依赖订阅指定的 DNS 解析。关闭客户端 DNS 覆写可保留按来源隔离的 `nameserver-policy`、Hosts 和本机回环解析，避免公共 DNS 污染导致节点域名解析异常。
+---
 
-## 本地处理与偏好
+## 本地隐私与底层生成规范
 
-- YAML 解析、节点处理和导出都在浏览器内存中完成。网页为单文件，可离线打开。导出的规则镜像 URL 由 Mihomo 客户端按配置使用。
-- `localStorage` 与 `mihomo_merger_preferences.json` 仅保存结构偏好，排除原始 YAML、节点密码、UUID、服务器地址和 `node:` 引用。旧偏好通过同一存储键自动迁移到 v3。
-- 导出合并来源 Hosts，将已导出节点的非 IP 域名和启用提取的 Hosts、专属 DoH 域名加入 `fake-ip-filter`，保持回环 DNS 端口一致，自动裁剪空组。TUN 由客户端接管，规则集使用 `.mrs`。生成的 YAML 使用 `lineWidth: -1` 和 `noRefs: true`，原样保留 Emoji。
+- **零上传**：YAML 解析、节点处理、DoH 隔离与导出全部在浏览器内存中完成；打包产物为单文件 HTML，无任何外部运行时脚本或样式请求。
+- **敏感数据绝不落盘**：`localStorage` 与 `mihomo_merger_preferences.json` 仅保存非敏感结构偏好，严格过滤原始 YAML、节点密码、UUID、服务器地址和 `node:` 引用。
+- **双端轻量规范**：不硬编码 `tun:` 块（交由各平台客户端原生接管），不开启 `geodata-mode: true`（全部走轻量 `.mrs` 二进制规则集）；严格保障 Gemini / YouTube 规则位于 Google 之前，全部 IP 规则自动携带 `,no-resolve`；使用 `js-yaml` `lineWidth: -1` 与 `noRefs: true` 序列化，确保超长 `nameserver-policy` 域名键不折行、无锚点、Emoji 原样输出。
+
+---
 
 ## 本地开发
 
@@ -47,4 +84,4 @@ npm test
 npm run build
 ```
 
-构建输出为单文件 `dist/index.html`，可直接本地打开或部署到静态站点。
+构建输出为单文件 `dist/index.html`，可直接本地双击打开或部署到任意静态站点。
