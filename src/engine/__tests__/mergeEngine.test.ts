@@ -130,7 +130,7 @@ describe('mergeEngine: three-source DoH isolation, hosts merge, and fake-ip-filt
     expect(providerADomains).not.toContain('info.provider-a.example');
     // Must NEVER leak Provider B or SelfHost domains into Provider A policy
     expect(providerADomains).not.toContain('entry-hk.provider-b.example');
-    expect(providerADomains).not.toContain('lax-pro.selfhost-demo.example');
+    expect(providerADomains).not.toContain('us-alpha.selfhost-demo.example');
 
     // Find Provider B (sub_b) policy entry
     const providerBEntry = policyEntries.find(([, dohs]) =>
@@ -155,7 +155,7 @@ describe('mergeEngine: three-source DoH isolation, hosts merge, and fake-ip-filt
     expect(providerBDomains).not.toContain('203.0.113.42');
     // Must NEVER leak Provider A or SelfHost domains
     expect(providerBDomains).not.toContain('hk01.provider-a.example');
-    expect(providerBDomains).not.toContain('lax-pro.selfhost-demo.example');
+    expect(providerBDomains).not.toContain('us-alpha.selfhost-demo.example');
 
     // Verify SelfHost has NO nameserver-policy entry at all
     const allPolicyKeys = policyEntries.map(([k]) => k).join(',');
@@ -181,8 +181,8 @@ describe('mergeEngine: three-source DoH isolation, hosts merge, and fake-ip-filt
     const fakeIpFilter = dns['fake-ip-filter'] as string[];
 
     // SelfHost (extractDnsAndHosts=false) node domains MUST still enter fake-ip-filter
-    expect(fakeIpFilter).toContain('lax-pro.selfhost-demo.example');
-    expect(fakeIpFilter).toContain('tyo-edge.selfhost-demo.example');
+    expect(fakeIpFilter).toContain('us-alpha.selfhost-demo.example');
+    expect(fakeIpFilter).toContain('jp-beta.selfhost-demo.example');
 
     // Provider node domains
     expect(fakeIpFilter).toContain('hk01.provider-a.example');
@@ -213,14 +213,14 @@ describe('mergeEngine: node prefixing, deduplication, and manual exclusion', () 
   it('keeps source identifiers on flag-prefixed nodes even with empty legacy prefixes', () => {
     const prefs = createDefaultPreferences();
     const sources = prefs.sources.map((s, i) => ({
-      ...s, name: ['🥛 US Provider', 'Provider', 'Other'][i], prefix: '', nodeLabelMode: i === 2 ? 'none' as const : 'name' as const,
+      ...s, name: ['🔵 US Provider', 'Provider', 'Other'][i], prefix: '', nodeLabelMode: i === 2 ? 'none' as const : 'name' as const,
     }));
-    const flagName = '🇭🇰 Hong Kong 01';
+    const flagName = '🇭🇰 Sample HK Gamma';
     const parsedBySource = Object.fromEntries(sources.map(s => [s.id,
       parseSourceYaml(s.id, yaml.dump([{ name: flagName, type: 'ss', server: 'example.org', port: 443 }]))]));
     const poolNodes = buildNodePool({ ...prefs, sources, parsedBySource, nodeOverrides: {} });
     const result = buildMergedConfig({ ...prefs, sources, parsedBySource, poolNodes });
-    expect(poolNodes.map(n => n.finalName)).toEqual(['🥛 US Provider · ' + flagName, 'Provider · ' + flagName, flagName]);
+    expect(poolNodes.map(n => n.finalName)).toEqual(['🔵 US Provider · ' + flagName, 'Provider · ' + flagName, flagName]);
     expect(poolNodes[0].matchedRegionIds).toEqual(['hk']);
     expect(result.resolvedRegions.find(r => r.config.id === 'us')?.matchedNodes).toHaveLength(0);
     expect(result.configObject['proxy-groups']).toContainEqual({
@@ -237,10 +237,10 @@ describe('mergeEngine: node prefixing, deduplication, and manual exclusion', () 
     source.nodeLabelMode = 'none';
     expect(pool()[1].finalName).toBe(raw.name);
     source.nodeLabelMode = 'prefix';
-    expect(pool()[1].finalName).toBe('💎 SelfHost JP TYO Edge');
+    expect(pool()[1].finalName).toBe('💎 Sample JP Beta');
     source.nodeLabelMode = 'name';
     raw.name = pool()[1].finalName;
-    expect(pool()[1].finalName).toBe('💎 自建节点 · SelfHost JP TYO Edge');
+    expect(pool()[1].finalName).toBe('💎 自建节点 · Sample JP Beta');
   });
 
   it('flags quota messages without excluding bandwidth-labelled nodes', () => {
@@ -251,7 +251,7 @@ describe('mergeEngine: node prefixing, deduplication, and manual exclusion', () 
       '500 MiB | 1000 GiB',
       '331.75GB / 700GB',
       '1.25 T | 2.00 T',
-      'Hong Kong 10G | IEPL',
+      'Sample HK 10Gbps',
       'SG 5G',
       'US 10Gbps',
       'JP 01 | 2x',
@@ -278,38 +278,38 @@ describe('mergeEngine: node prefixing, deduplication, and manual exclusion', () 
   it('avoids double prefixing and deduplicates collisions with " #2"', () => {
     const { poolNodes } = buildDemoMerged();
 
-    // Already prefixed node "💎 SelfHost JP TYO Edge" must NOT become "💎 💎 SelfHost JP TYO Edge"
+    // Already prefixed node "💎 Sample JP Beta" must NOT become "💎 💎 Sample JP Beta"
     const jpSelfHost = poolNodes.find((n) => n.id === 'selfhost::1');
-    expect(jpSelfHost?.finalName).toBe('💎 自建节点 · SelfHost JP TYO Edge');
+    expect(jpSelfHost?.finalName).toBe('💎 自建节点 · Sample JP Beta');
 
     // Unprefixed node gets prefix
-    const laxSelfHost = poolNodes.find((n) => n.id === 'selfhost::0');
-    expect(laxSelfHost?.finalName).toBe('💎 自建节点 · SelfHost US LAX Pro');
+    const usSelfHost = poolNodes.find((n) => n.id === 'selfhost::0');
+    expect(usSelfHost?.finalName).toBe('💎 自建节点 · Sample US Alpha');
 
-    // Duplicate "香港 01 | 专线" in Provider B gets deduplicated with " #2"
+    // Duplicate "香港 示例甲" in Provider B gets deduplicated with " #2"
     const subBHk1 = poolNodes.find((n) => n.id === 'sub_b::2');
     const subBHk2 = poolNodes.find((n) => n.id === 'sub_b::3');
-    expect(subBHk1?.finalName).toBe('🌐 订阅来源 B · 香港 01 | 专线');
-    expect(subBHk2?.finalName).toBe('🌐 订阅来源 B · 香港 01 | 专线 #2');
+    expect(subBHk1?.finalName).toBe('🌐 订阅来源 B · 香港 示例甲');
+    expect(subBHk2?.finalName).toBe('🌐 订阅来源 B · 香港 示例甲 #2');
   });
 
   it('respects manual node exclusion in proxies, groups, and DNS isolation', () => {
     const { result } = buildDemoMerged({
       mutatePrefs: (prefs) => { prefs.sources[0].generateGroup = true; },
       overrides: {
-        'selfhost::0': { enabled: false }, // disable SelfHost US LAX Pro
+        'selfhost::0': { enabled: false }, // disable Sample US Alpha
       },
     });
 
     const proxies = result.configObject.proxies as Array<{ name: string }>;
     const proxyNames = proxies.map((p) => p.name);
-    expect(proxyNames).not.toContain('💎 自建节点 · SelfHost US LAX Pro');
-    expect(proxyNames).toContain('💎 自建节点 · SelfHost JP TYO Edge');
+    expect(proxyNames).not.toContain('💎 自建节点 · Sample US Alpha');
+    expect(proxyNames).toContain('💎 自建节点 · Sample JP Beta');
 
     // Disabled self-hosted node's domain must NOT appear in fake-ip-filter
     const dns = result.configObject.dns as Record<string, unknown>;
-    expect(dns['fake-ip-filter']).not.toContain('lax-pro.selfhost-demo.example');
-    expect(dns['fake-ip-filter']).toContain('tyo-edge.selfhost-demo.example');
+    expect(dns['fake-ip-filter']).not.toContain('us-alpha.selfhost-demo.example');
+    expect(dns['fake-ip-filter']).toContain('jp-beta.selfhost-demo.example');
 
     // Source group only lists remaining enabled self-hosted node
     const groups = result.configObject['proxy-groups'] as Array<{
@@ -317,7 +317,7 @@ describe('mergeEngine: node prefixing, deduplication, and manual exclusion', () 
       proxies: string[];
     }>;
     const selfHostGroup = groups.find((g) => g.name === '💎 自建节点');
-    expect(selfHostGroup?.proxies).toEqual(['💎 自建节点 · SelfHost JP TYO Edge']);
+    expect(selfHostGroup?.proxies).toEqual(['💎 自建节点 · Sample JP Beta']);
   });
 });
 
@@ -350,7 +350,7 @@ describe('portable default groups', () => {
       ['LAX', ['us']], ['LAX01', ['us']], ['洛杉矶-lax-02', ['us']], ['Relax', ['other']],
       ['United-States', ['us']], ['JP01', ['jp']], ['🇸🇬', ['sg']], ['Taiwan', ['other']],
       ['Australia', ['other']], ['Premium UK', ['other']], ['Premium 香港', ['hk']],
-      ['🇰🇷 Korea 02', ['other']], ['🇰🇷 Korea 03 [Premium]', ['other']], ['Premium 套餐到期', []],
+      ['Sample KR Alpha', ['other']], ['Sample KR Beta [Premium]', ['other']], ['Premium 套餐到期', []],
       ['smartspeedtest@hide', []], ['JP 剩余流量', []], ['US Traffic_Reset', []],
       ['SG 2.5 GiB | 100 GB', []], ['HK Expire-Date', []], ['有效期', []],
     ];
@@ -627,8 +627,8 @@ describe('mergeEngine: custom routing groups, provider keys and rule previews', 
 describe('region source scope', () => {
   type Group = { name: string; type: string; proxies: string[]; url?: string; interval?: number; tolerance?: number };
   const hk = '🇭🇰 香港';
-  const a = ['✈️ 订阅来源 A · Hong Kong 01 | IEPL', '✈️ 订阅来源 A · Hong Kong 02 | IEPL'];
-  const b = ['🌐 订阅来源 B · 香港 01 | 专线', '🌐 订阅来源 B · 香港 01 | 专线 #2'];
+  const a = ['✈️ 订阅来源 A · Sample HK Alpha', '✈️ 订阅来源 A · Sample HK Beta'];
+  const b = ['🌐 订阅来源 B · 香港 示例甲', '🌐 订阅来源 B · 香港 示例甲 #2'];
   function scoped(patch: Partial<ReturnType<typeof createDefaultPreferences>['regions'][number]>, overrides?: Record<string, NodeOverride>) {
     const { result } = buildDemoMerged({
       overrides,

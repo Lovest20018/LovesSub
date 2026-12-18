@@ -44,8 +44,8 @@ const FORMAT_LABELS: Record<ParsedSourceData['formatDetected'], string> = {
 
 const PRESET_PREFIX_EMOJIS = [
   '💎 ',
-  '🥛 ',
-  '😈 ',
+  '🔵 ',
+  '🟢 ',
   '✈️ ',
   '🌐 ',
   '⚡ ',

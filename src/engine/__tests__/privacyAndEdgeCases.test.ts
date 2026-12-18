@@ -147,8 +147,8 @@ describe('privacy & preferences persistence guarantees', () => {
     const prefs = createDefaultPreferences();
     prefs.regions[0].excludedNodeIds = ['sub_a::0'];
     prefs.regions[0].manualNodeIds = ['selfhost::0'];
-    prefs.routingGroups[0].candidates.push('node:💎 SelfHost US LAX Pro');
-    prefs.mainGroupCandidates = ['region:hk', 'node:💎 SelfHost US LAX Pro'];
+    prefs.routingGroups[0].candidates.push('node:💎 Sample US Alpha');
+    prefs.mainGroupCandidates = ['region:hk', 'node:💎 Sample US Alpha'];
 
     const sanitized = sanitizePreferencesForPersistence(prefs);
     const json = JSON.stringify(sanitized);
@@ -156,7 +156,7 @@ describe('privacy & preferences persistence guarantees', () => {
     expect(sanitized.regions[0].excludedNodeIds).toEqual([]);
     expect(sanitized.regions[0].manualNodeIds).toEqual([]);
     expect(json).not.toContain('node:');
-    expect(json).not.toContain('SelfHost US LAX Pro');
+    expect(json).not.toContain('Sample US Alpha');
 
     const restored = mergePreferencesSafely(createDefaultPreferences(), JSON.parse(json));
     expect(restored.sources).toHaveLength(3);
@@ -323,7 +323,7 @@ describe('end-to-end demo data full Mihomo YAML integrity', () => {
     expect(proxies).toHaveLength(18);
     // HK manual group contains ONLY the 2 manually picked nodes
     const hkGroup = groups.find((g) => g.name === '🇭🇰 香港');
-    expect(hkGroup?.proxies).toEqual(['✈️ 订阅来源 A · Hong Kong 01 | IEPL', '🌐 订阅来源 B · 香港 01 | 专线']);
+    expect(hkGroup?.proxies).toEqual(['✈️ 订阅来源 A · Sample HK Alpha', '🌐 订阅来源 B · 香港 示例甲']);
     // Info nodes are NOT referenced by any policy group
     const allGroupRefs = groups.flatMap((g) => g.proxies);
     expect(allGroupRefs.some((name) => name.includes('剩余流量') || name.includes('Traffic'))).toBe(

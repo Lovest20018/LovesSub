@@ -7,27 +7,27 @@
 export const DEMO_SOURCE_YAML: Record<string, string> = {
   selfhost: `# 自建节点演示配置（仅含 proxies 列表，域名型服务器，不提取专属 DoH）
 proxies:
-  - name: "SelfHost US LAX Pro"
+  - name: "Sample US Alpha"
     type: vless
-    server: lax-pro.selfhost-demo.example
+    server: us-alpha.selfhost-demo.example
     port: 443
     uuid: 11111111-2222-3333-4444-555555555555
     network: tcp
     tls: true
     udp: true
     flow: xtls-rprx-vision
-    servername: www.microsoft.com
+    servername: front.selfhost-demo.example
     reality-opts:
-      public-key: DEMO_PUBLIC_KEY_SELFHOST_LAX
+      public-key: DEMO_PUBLIC_KEY_SELFHOST_ALPHA
       short-id: a1b2c3d4
     client-fingerprint: chrome
 
-  - name: "💎 SelfHost JP TYO Edge"
+  - name: "💎 Sample JP Beta"
     type: hysteria2
-    server: tyo-edge.selfhost-demo.example
+    server: jp-beta.selfhost-demo.example
     port: 8443
     password: demo-hy2-password-selfhost
-    sni: tyo-edge.selfhost-demo.example
+    sni: jp-beta.selfhost-demo.example
     skip-cert-verify: false
 `,
 
@@ -43,21 +43,21 @@ hosts:
   portal.provider-a.example: origin-portal.provider-a.example
 
 proxies:
-  - name: "剩余流量：428.6 GB"
+  - name: "剩余流量：100 GB"
     type: ss
     server: info.provider-a.example
     port: 443
     cipher: aes-128-gcm
     password: demo-info-password
 
-  - name: "套餐到期：2027-06-30"
+  - name: "套餐到期：2099-01-01"
     type: ss
     server: info.provider-a.example
     port: 443
     cipher: aes-128-gcm
     password: demo-info-password
 
-  - name: "Hong Kong 01 | IEPL"
+  - name: "Sample HK Alpha"
     type: trojan
     server: hk01.provider-a.example
     port: 443
@@ -65,7 +65,7 @@ proxies:
     sni: hk01.provider-a.example
     udp: true
 
-  - name: "Hong Kong 02 | IEPL"
+  - name: "Sample HK Beta"
     type: trojan
     server: hk02.provider-a.example
     port: 443
@@ -73,7 +73,7 @@ proxies:
     sni: hk02.provider-a.example
     udp: true
 
-  - name: "Japan Tokyo 01"
+  - name: "Sample JP Alpha"
     type: trojan
     server: jp01.provider-a.example
     port: 443
@@ -81,7 +81,7 @@ proxies:
     sni: jp01.provider-a.example
     udp: true
 
-  - name: "Singapore 01 | Native"
+  - name: "Sample SG Alpha"
     type: trojan
     server: sg01.provider-a.example
     port: 443
@@ -89,7 +89,7 @@ proxies:
     sni: sg01.provider-a.example
     udp: true
 
-  - name: "Taiwan Taipei 01"
+  - name: "Sample TW Alpha"
     type: trojan
     server: tw01.provider-a.example
     port: 443
@@ -97,7 +97,7 @@ proxies:
     sni: tw01.provider-a.example
     udp: true
 
-  - name: "United States San Jose 01"
+  - name: "Sample US Beta"
     type: trojan
     server: us01.provider-a.example
     port: 443
@@ -130,7 +130,7 @@ proxies:
     alterId: 0
     cipher: auto
 
-  - name: "Traffic Expire: 2027-08-15"
+  - name: "Traffic Expire: 2099-12-31"
     type: vmess
     server: notice.provider-b.example
     port: 443
@@ -138,7 +138,7 @@ proxies:
     alterId: 0
     cipher: auto
 
-  - name: "香港 01 | 专线"
+  - name: "香港 示例甲"
     type: ss
     server: entry-hk.provider-b.example
     port: 20443
@@ -146,7 +146,7 @@ proxies:
     password: demo-ss2022-password-b1
     udp: true
 
-  - name: "香港 01 | 专线"
+  - name: "香港 示例甲"
     type: ss
     server: entry-hk.provider-b.example
     port: 20444
@@ -154,7 +154,7 @@ proxies:
     password: demo-ss2022-password-b2
     udp: true
 
-  - name: "日本 大阪 01"
+  - name: "日本 示例乙"
     type: ss
     server: jp-osaka.provider-b.example
     port: 20443
@@ -162,7 +162,7 @@ proxies:
     password: demo-ss2022-password-b3
     udp: true
 
-  - name: "狮城 01 | 低延迟"
+  - name: "狮城 示例丙"
     type: ss
     server: entry-sg.provider-b.example
     port: 20443
@@ -170,7 +170,7 @@ proxies:
     password: demo-ss2022-password-b4
     udp: true
 
-  - name: "美国 洛杉矶 01"
+  - name: "美国 示例丁"
     type: ss
     server: us-la.provider-b.example
     port: 20443
@@ -178,7 +178,7 @@ proxies:
     password: demo-ss2022-password-b5
     udp: true
 
-  - name: "英国 伦敦 01"
+  - name: "英国 示例戊"
     type: ss
     server: uk-lon.provider-b.example
     port: 20443

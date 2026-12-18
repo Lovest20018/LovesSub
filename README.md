@@ -1,6 +1,6 @@
 # LovestSUB · FlClash 与 Mihomo 多源订阅融合器
 
-[打开在线版 v1.6.0](https://lovest20018.github.io/LovesSub/?v=1.6.0) · [离线版本](https://github.com/Lovest20018/LovesSub/releases) · [策略与兼容性](#策略与兼容性) · [常见问题](#常见问题)
+[打开在线版 v1.6.1](https://lovest20018.github.io/LovesSub/?v=1.6.1) · [离线版本](https://github.com/Lovest20018/LovesSub/releases) · [策略与兼容性](#策略与兼容性) · [常见问题](#常见问题)
 
 LovestSUB 将多份订阅和自建节点合并为一份 YAML 配置。你可以在浏览器中筛选节点、编排策略组、设置分流规则，并按来源保留专属 DNS 和 Hosts。订阅内容在本地处理，无需上传。
 
