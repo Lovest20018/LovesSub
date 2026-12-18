@@ -4,6 +4,7 @@ import {
   LEGACY_EXCLUDE_INFO_REGEX,
   MAIN_GROUP_NAME,
   PREFERENCES_VERSION,
+  V4_OTHER_EXCLUDE_REGEX,
 } from '../constants/defaults';
 import { isValidRoutingGroupName, replaceRoutingRuleTarget, validateMrsProvider } from '../engine/routingRules';
 import type {
@@ -168,7 +169,9 @@ export function mergePreferencesSafely(
       lazy: readBoolean(region.lazy, true),
       matchMode: region.matchMode === 'manual' ? 'manual' : 'regex',
       regex: safeText(region.regex),
-      excludeRegex: safeText(region.excludeRegex),
+      excludeRegex: incomingVersion === 4 && id === 'other' && region.excludeRegex === V4_OTHER_EXCLUDE_REGEX
+        ? defaults.regions.find((item) => item.id === 'other')?.excludeRegex
+        : safeText(region.excludeRegex),
       excludedNodeIds: [],
       manualNodeIds: [],
     };

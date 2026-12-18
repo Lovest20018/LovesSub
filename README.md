@@ -34,7 +34,7 @@ LovestSUB 针对**私有 DNS 机场融合场景**做了完整的底层处理与�
 
 ## 在线使用与离线下载
 
-- **在线静态网站（GitHub Pages）**：[https://lovest20018.github.io/LovesSub/](https://lovest20018.github.io/LovesSub/) （依然 100% 在本地浏览器运行，零上传；页面右上角支持点击 **「下载离线版」** 直接保存纯净单文件 `LovestSUB-offline.html`）
+- **[在线静态网站（GitHub Pages）](https://lovest20018.github.io/LovesSub/?v=1.3.1)** 打开时会绕过缓存检查本站版本，只在尚未操作时自动切换新版。点击右上角「下载离线版」可保存单文件 `LovestSUB-offline.html`。离线版不联网检查版本。
 - **GitHub Releases 离线包**：前往仓库 [Releases](https://github.com/Lovest20018/LovesSub/releases) 下载 `LovestSUB-offline.html`（双击直接打开使用）或 `LovestSUB-dist.zip`（适合直接托管到静态服务器），并附 `SHA256SUMS.txt` 校验文件。
 
 ---
@@ -57,7 +57,7 @@ LovestSUB 针对**私有 DNS 机场融合场景**做了完整的底层处理与�
 | 🤖AI | 美国 → 日本 → 新加坡 → 香港 → 其他 |
 | ▶️Youtube、🔍Google、✈️Telegram | 默认代理 → 香港 → 美国 → 日本 → 新加坡 → 其他 |
 
-地区组排除流量、到期提示和 `smartspeedtest@hide`。LAX 归美国。「其他」排除上述四个地区和名称含 `premium` 的节点。导出时使用已勾选的具体节点，自动移除空地区及其引用。
+地区组排除流量、到期提示和 `smartspeedtest@hide`。LAX 归美国。带 `Premium` 标记的节点按地区正常分组，未匹配香港、美国、日本或新加坡的节点归入「其他」。导出时使用已勾选的具体节点，自动移除空地区及其引用。
 
 来源组、全部节点、Gemini、DisneyPlus 和 Microsoft 可按需启用。台湾可从地区模板添加。OpenAI 和 Claude 模板优先于通用 AI 规则。
 

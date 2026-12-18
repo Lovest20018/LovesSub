@@ -36,6 +36,9 @@ jobs:
       - name: Build single-file static site
         run: npm run build
 
+      - name: Publish version for online update checks
+        run: node -p "require('./package.json').version" > dist/version.txt
+
       - name: Verify zero external script/style links
         run: |
           if grep -Eiq '<(script|link)[^>]+(src|href)=["'"'"']https?:' dist/index.html; then

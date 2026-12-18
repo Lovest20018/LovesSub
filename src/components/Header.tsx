@@ -15,7 +15,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { APP_SUBTITLE, APP_TITLE } from '../constants/defaults';
+import { APP_SUBTITLE, APP_TITLE, APP_VERSION } from '../constants/defaults';
 import { ClientImportChecklist } from './ClientImportGuides';
 
 export type ActiveTab = 'sources' | 'nodes' | 'groups' | 'export';
@@ -115,7 +115,8 @@ export function Header({
             </div>
             <div className="min-w-0">
               <h1 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-white sm:text-lg">
-                {APP_TITLE}
+                {APP_TITLE}{' '}
+                <span className="whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400">v{APP_VERSION}</span>
               </h1>
               <p className="text-[10px] leading-snug text-slate-600 dark:text-slate-400 sm:text-xs">
                 {APP_SUBTITLE}

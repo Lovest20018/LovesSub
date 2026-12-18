@@ -25,6 +25,7 @@ export async function downloadOfflineSingleFile(): Promise<OfflineDownloadOutcom
 
   try {
     const cleanUrl = new URL('./index.html', window.location.href);
+    cleanUrl.searchParams.set('download', String(Date.now()));
     const response = await fetch(cleanUrl.toString(), { cache: 'no-store' });
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);

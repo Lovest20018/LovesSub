@@ -1,3 +1,4 @@
+import { version } from '../../package.json';
 import type {
   AppPreferences,
   BuiltinRoutingGroupId,
@@ -10,8 +11,9 @@ import type {
 } from '../types';
 
 export const PREFERENCES_STORAGE_KEY = 'flclash_merger_prefs_v1';
-export const PREFERENCES_VERSION = 4;
+export const PREFERENCES_VERSION = 5;
 
+export const APP_VERSION = version;
 export const APP_TITLE = 'LovestSUB · Mihomo 多源订阅融合器';
 export const APP_SUBTITLE = '通用 FlClash · Clash Verge · Mihomo Party · Clash Mi · OpenClash · 纯浏览器本地处理';
 export const MERGED_YAML_FILENAME = 'mihomo_merged.yaml';
@@ -163,6 +165,8 @@ const SG_PATTERN = '新加坡|🇸🇬|singapore|(?:^|[^a-z])sg(?:[^a-z]|$)';
 const REGION_EXCLUSIONS =
   'traffic[ _-]*reset|expire[ _-]*date|剩余流量|流量重置|套餐到期|到期时间|有效期|' +
   '[0-9]+(?:\\.[0-9]+)?\\s*(?:[kmgt](?:i?b)?|bytes?)\\s*\\||^smartspeedtest@hide$';
+const NAMED_REGION_PATTERN = [HK_PATTERN, US_PATTERN, JP_PATTERN, SG_PATTERN].join('|');
+export const V4_OTHER_EXCLUDE_REGEX = '(?i)' + NAMED_REGION_PATTERN + '|premium|' + REGION_EXCLUSIONS;
 
 function defaultRegion(id: string, baseName: string, regex: string, exclude = REGION_EXCLUSIONS): RegionConfig {
   return {
@@ -189,8 +193,7 @@ export const DEFAULT_REGIONS: RegionConfig[] = [
   defaultRegion('us', '🇺🇸 美国', '(?i)' + US_PATTERN),
   defaultRegion('jp', '🇯🇵 日本', '(?i)' + JP_PATTERN),
   defaultRegion('sg', '🇸🇬 新加坡', '(?i)' + SG_PATTERN),
-  defaultRegion('other', '🌍 其他', '.*',
-    [HK_PATTERN, US_PATTERN, JP_PATTERN, SG_PATTERN, 'premium', REGION_EXCLUSIONS].join('|')),
+  defaultRegion('other', '🌍 其他', '.*', NAMED_REGION_PATTERN + '|' + REGION_EXCLUSIONS),
 ];
 
 export const REGION_QUICK_TEMPLATES: Array<{

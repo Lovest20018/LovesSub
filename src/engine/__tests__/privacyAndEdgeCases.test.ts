@@ -6,6 +6,7 @@ import {
   LEGACY_EXCLUDE_INFO_REGEX,
   PREFERENCES_STORAGE_KEY,
   PREFERENCES_VERSION,
+  V4_OTHER_EXCLUDE_REGEX,
 } from '../../constants/defaults';
 import { DEMO_SOURCE_YAML } from '../../constants/demoData';
 import {
@@ -80,6 +81,18 @@ describe('privacy & preferences persistence guarantees', () => {
     expect(restored.routingGroups.filter((group) => group.enabled).map((group) => group.id))
       .toEqual(['ai', 'youtube', 'google', 'telegram']);
     expect(restored.routingGroups.find((group) => group.id === 'telegram')?.candidates.at(-1)).toBe('region:other');
+  });
+
+  it('removes Premium only from the original v4 Other exclusion', () => {
+    const defaults = createDefaultPreferences();
+    const other = defaults.regions.find((region) => region.id === 'other')!;
+    const restore = (version: number, excludeRegex: string) => mergePreferencesSafely(defaults, {
+      version, regions: [{ ...other, customName: '其余节点', excludeRegex }],
+    }).regions[0];
+    expect(restore(4, V4_OTHER_EXCLUDE_REGEX)).toEqual({ ...other, customName: '其余节点' });
+    const custom = V4_OTHER_EXCLUDE_REGEX + '|test';
+    expect(restore(4, custom).excludeRegex).toBe(custom);
+    expect(restore(5, V4_OTHER_EXCLUDE_REGEX).excludeRegex).toBe(V4_OTHER_EXCLUDE_REGEX);
   });
 
   it('keeps v3 selections and updates renamed policies in explicit rule targets', () => {

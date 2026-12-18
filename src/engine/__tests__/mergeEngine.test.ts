@@ -315,7 +315,8 @@ describe('portable default groups', () => {
       ['Hong_Kong', ['hk']], ['hk02', ['hk']], ['美國', ['us']], ['USA-3', ['us']],
       ['LAX', ['us']], ['LAX01', ['us']], ['洛杉矶-lax-02', ['us']], ['Relax', ['other']],
       ['United-States', ['us']], ['JP01', ['jp']], ['🇸🇬', ['sg']], ['Taiwan', ['other']],
-      ['Australia', ['other']], ['Premium UK', []], ['Premium 香港', ['hk']],
+      ['Australia', ['other']], ['Premium UK', ['other']], ['Premium 香港', ['hk']],
+      ['🇰🇷 Korea 02', ['other']], ['🇰🇷 Korea 03 [Premium]', ['other']], ['Premium 套餐到期', []],
       ['smartspeedtest@hide', []], ['JP 剩余流量', []], ['US Traffic_Reset', []],
       ['SG 2.5 GiB | 100 GB', []], ['HK Expire-Date', []], ['有效期', []],
     ];
