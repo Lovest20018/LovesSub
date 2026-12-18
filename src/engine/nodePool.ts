@@ -26,6 +26,13 @@ export function getSourceGroupName(source: SourceConfig): string {
   return applyPrefix(source.name, source.prefix);
 }
 
+export function getNodePrefix(source: SourceConfig, index: number): string {
+  if (source.nodeLabelMode === 'none') return '';
+  if (source.nodeLabelMode === 'prefix') return source.prefix;
+  const name = source.name.trim() || `来源${index + 1}`;
+  return applyPrefix(name, source.prefix).trim() + ' · ';
+}
+
 const REGION_MODE_SUFFIXES: Record<RegionConfig['mode'], string> = {
   'url-test': '自动',
   fallback: '故障转移',
@@ -72,9 +79,10 @@ export function buildNodePool(params: {
   const baseCounts = new Map<string, number>();
   const pool: PoolNode[] = [];
 
-  for (const source of sources) {
+  for (const [index, source] of sources.entries()) {
     const parsed = parsedBySource[source.id];
     if (!parsed || parsed.error) continue;
+    const prefix = getNodePrefix(source, index);
 
     parsed.proxies.forEach((rawProxy, rawIndex) => {
       const id = `${source.id}::${rawIndex}`;
@@ -82,7 +90,13 @@ export function buildNodePool(params: {
       const rawName = String(rawProxy.name ?? '').trim();
       const customName = override?.customName?.trim() || undefined;
 
-      const desiredBase = customName || applyPrefix(rawName, source.prefix);
+      let bareName = customName || rawName;
+      if (prefix && bareName.startsWith(prefix)) bareName = bareName.slice(prefix.length).trim();
+      const icon = source.prefix.trim();
+      if (prefix && icon && bareName.startsWith(icon + ' ')) bareName = bareName.slice(icon.length).trim();
+      const desiredBase = applyPrefix(bareName || rawName, prefix);
+      // A source called “US Airport” must not move its Hong Kong nodes into the US group.
+      const matchName = bareName;
 
       let finalName = desiredBase;
       if (usedNames.has(finalName)) {
@@ -100,7 +114,7 @@ export function buildNodePool(params: {
       const server = String(rawProxy.server ?? '').trim();
       const port = rawProxy.port ?? '';
       const type = String(rawProxy.type ?? 'unknown').trim();
-      const isInfoNode = infoRegex ? infoRegex.test(rawName) || infoRegex.test(finalName) : false;
+      const isInfoNode = infoRegex ? infoRegex.test(rawName) || infoRegex.test(matchName) : false;
       const enabled = override?.enabled !== undefined ? override.enabled : true;
 
       const matchedRegionIds: string[] = [];
@@ -113,7 +127,7 @@ export function buildNodePool(params: {
         } else if (item.compiled) {
           if (
             !item.excludedSet.has(id) &&
-            item.compiled.matches(finalName, rawName)
+            item.compiled.matches(matchName, rawName)
           ) {
             matchedRegionIds.push(item.region.id);
           }
@@ -128,6 +142,7 @@ export function buildNodePool(params: {
         sourceColor: source.color,
         rawIndex,
         rawName,
+        matchName,
         finalName,
         customName,
         type,

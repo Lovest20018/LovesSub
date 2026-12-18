@@ -310,6 +310,11 @@ export function Module4Export({
             </li>
           )}
         </ul>
+        {mergeResult.warnings.length > 0 && (
+          <ul className="space-y-1 text-xs text-amber-700 dark:text-amber-300" role="status">
+            {mergeResult.warnings.map((message, index) => <li key={index}>{message}</li>)}
+          </ul>
+        )}
         <ClientImportTabs />
       </div>
 
@@ -391,6 +396,9 @@ export function Module4Export({
               <p className="font-mono text-[10px] text-slate-400 truncate" title={effectiveMirror}>
                 示例：{effectiveMirror}/geosite/category-ai-!cn.mrs
               </p>
+              <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                首次导入遇到 SERVFAIL，请先检查规则集是否已更新。若持续失败，可切换镜像后重新导出。
+              </p>
             </div>
 
             {/* Loopback Port */}
@@ -447,7 +455,7 @@ export function Module4Export({
                       {settings.adBlockMode === 'full'
                         ? '拦截广告、部分追踪和不受欢迎的请求。遇到误拦可切换到「仅广告」。'
                         : '仅拦截广告域名，减少误拦。'}
-                      命中后使用 REJECT。手写前置规则和私有网络直连优先。
+                      「🛑 广告拦截」默认选 REJECT，误拦时可在客户端切到 DIRECT。手写前置规则和私有网络直连优先。
                       每天通过 {settings.mirrorPreset === 'jsdelivr' ? 'jsDelivr' : 'GitHub Raw'} 更新。
                       {settings.mirrorPreset === 'custom' && '自定义镜像前缀仅用于 MetaCubeX。'}
                     </>}

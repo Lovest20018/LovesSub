@@ -46,6 +46,7 @@ export interface MergeEngineInput {
 
 interface MihomoProxyGroup {
   name: string;
+  hidden?: boolean;
   type: 'select' | 'url-test' | 'fallback';
   url?: string;
   interval?: number;
@@ -61,6 +62,59 @@ interface MihomoRuleProvider {
   url: string;
   path: string;
   interval: number;
+}
+
+function testedGroup(
+  name: string,
+  type: 'url-test' | 'fallback',
+  proxies: string[],
+  region: RegionConfig
+): MihomoProxyGroup {
+  const { interval, tolerance, lazy, testUrl } = region;
+  const group: MihomoProxyGroup = {
+    name, type, proxies,
+    url: testUrl.trim() || DEFAULT_TEST_URL,
+    interval: Number.isFinite(interval) && interval > 0 ? Math.max(1, Math.round(interval)) : 300,
+    lazy: Boolean(lazy),
+  };
+  if (type === 'url-test') {
+    group.tolerance = Number.isFinite(tolerance) && tolerance >= 0 ? Math.round(tolerance) : 50;
+  }
+  return group;
+}
+
+function reserveGroupName(base: string, usedNames: Set<string>) {
+  let name = base;
+  for (let suffix = 2; usedNames.has(name); suffix++) name = base + ' #' + suffix;
+  usedNames.add(name);
+  return name;
+}
+
+function buildRegionGroups(region: ResolvedRegionGroup, usedNames: Set<string>): MihomoProxyGroup[] {
+  const { groupName, config, primaryNodes, backupNodes } = region;
+  const primary = primaryNodes.map((node) => node.finalName);
+  const backup = backupNodes.map((node) => node.finalName);
+  if (config.mode === 'select') return [{ name: groupName, type: 'select', proxies: primary }];
+  if (!backup.length || (primary.length && !config.autoBackup)) {
+    return [testedGroup(groupName, config.mode, primary, config)];
+  }
+
+  if (!primary.length) {
+    // A missing pinned source must never silently promote a backup in manual mode.
+    return config.autoBackup
+      ? [testedGroup(groupName, 'fallback', backup, config)]
+      : [{ name: groupName, type: 'select', proxies: ['REJECT', ...backup] }];
+  }
+  if (config.mode === 'fallback') {
+    return [testedGroup(groupName, 'fallback', [...primary, ...backup], config)];
+  }
+
+  const primaryName = reserveGroupName(groupName + ' · 主力测速', usedNames);
+  const inner = testedGroup(primaryName, config.mode, primary, config);
+  inner.hidden = true;
+  // A group probe can fail on a single selected node. Check the individual
+  // primary nodes in order before permitting a switch to another source.
+  return [testedGroup(groupName, 'fallback', [primaryName, ...primary, ...backup], config), inner];
 }
 
 function deepCloneProxy(proxy: Record<string, unknown>, finalName: string): Record<string, unknown> {
@@ -181,7 +235,7 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
     if (region.matchMode === 'regex') {
       const compiled = compileRegionMatcher(region);
       regexError = compiled.error;
-      regexMatchedNodes = enabledNodes.filter((n) => compiled.matches(n.finalName, n.rawName));
+      regexMatchedNodes = enabledNodes.filter((n) => compiled.matches(n.matchName, n.rawName));
       const excludedSet = new Set(region.excludedNodeIds);
       matchedNodes = regexMatchedNodes.filter((n) => !excludedSet.has(n.id));
     } else {
@@ -194,10 +248,23 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
       prunedGroupNames.push(groupName);
     }
 
+    const primarySourceId = region.mode === 'select' || region.primarySourceId === null
+      ? undefined : region.primarySourceId ?? matchedNodes[0]?.sourceId;
+    const primaryNodes = primarySourceId
+      ? matchedNodes.filter((node) => node.sourceId === primarySourceId) : matchedNodes;
+    const backupNodes = primarySourceId
+      ? matchedNodes.filter((node) => node.sourceId !== primarySourceId) : [];
+    if (emitted && !primaryNodes.length) {
+      warnings.push(`「${groupName}」主力来源没有可用节点，${region.autoBackup ? '仅使用备用节点' : '默认拒绝连接，请手动选择备用节点'}。`);
+    }
+
     return {
       config: region,
       groupName,
       matchedNodes,
+      primarySourceId,
+      primaryNodes,
+      backupNodes,
       regexMatchedNodes,
       regexError,
       emitted,
@@ -425,8 +492,30 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
 
   // 6. Assemble proxy-groups array
   const proxyGroups: MihomoProxyGroup[] = [];
+  const adGroup = settings.adBlockMode === 'off' ? null : reserveGroupName('🛑 广告拦截', usedGroupNames);
+  // Share one manual selector only when the parents allow exactly the same backup nodes.
+  const backupGroups = new Map<string, MihomoProxyGroup>();
+  function appendManualBackup(parent: string[], parentName: string) {
+    const backups = new Set<string>();
+    for (const region of resolvedRegions) {
+      if (!region.emitted || !parent.includes(region.groupName) || region.config.autoBackup ||
+          !region.primaryNodes.length || !region.backupNodes.length) continue;
+      for (const node of region.backupNodes) backups.add(node.finalName);
+    }
+    if (!backups.size) return;
+    const proxies = [...backups];
+    const key = JSON.stringify([...proxies].sort());
+    let group = backupGroups.get(key);
+    if (!group) {
+      const base = parentName === MAIN_GROUP_NAME ? '🛟 手动备用' : '🛟 手动备用 · ' + parentName;
+      group = { name: reserveGroupName(base, usedGroupNames), type: 'select', proxies };
+      backupGroups.set(key, group);
+    }
+    parent.push(group.name);
+  }
 
   // Main entry group first
+  appendManualBackup(mainGroupProxies, MAIN_GROUP_NAME);
   proxyGroups.push({
     name: MAIN_GROUP_NAME,
     type: 'select',
@@ -436,37 +525,22 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
   // Emitted region groups (explicit proxies list, auto-pruned if empty)
   for (const reg of resolvedRegions) {
     if (!reg.emitted) continue;
-    const groupObj: MihomoProxyGroup = {
-      name: reg.groupName,
-      type: reg.config.mode,
-      proxies: reg.matchedNodes.map((n) => n.finalName),
-    };
-    if (reg.config.mode === 'url-test' || reg.config.mode === 'fallback') {
-      groupObj.url = reg.config.testUrl.trim() || DEFAULT_TEST_URL;
-      groupObj.interval =
-        Number.isFinite(reg.config.interval) && reg.config.interval > 0
-          ? Math.round(reg.config.interval)
-          : 300;
-      if (reg.config.mode === 'url-test') {
-        groupObj.tolerance =
-          Number.isFinite(reg.config.tolerance) && reg.config.tolerance >= 0
-            ? Math.round(reg.config.tolerance)
-            : 50;
-      }
-      groupObj.lazy = Boolean(reg.config.lazy);
-    }
-    proxyGroups.push(groupObj);
+    proxyGroups.push(...buildRegionGroups(reg, usedGroupNames));
   }
 
   // Enabled foreign routing groups
   for (const rg of resolvedRoutingGroups) {
     if (!rg.enabled) continue;
+    appendManualBackup(rg.emittedProxies, rg.name);
     proxyGroups.push({
       name: rg.name,
       type: 'select',
       proxies: rg.emittedProxies,
     });
   }
+
+  if (adGroup) proxyGroups.push({ name: adGroup, type: 'select', proxies: ['REJECT', 'DIRECT'] });
+  proxyGroups.push(...backupGroups.values());
 
   // Emitted source groups (explicit proxies list, auto-pruned if empty)
   for (const src of resolvedSources) {
@@ -680,7 +754,7 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
   const rules = [
     ...prependRules,
     ...providerRules(privateKeys, 'DIRECT'),
-    ...providerRules(adKeys, 'REJECT'),
+    ...(adGroup ? providerRules(adKeys, adGroup) : []),
     ...resolvedRoutingGroups.flatMap((group) => group.emittedRules),
     ...providerRules(cnKeys, 'DIRECT'),
     `MATCH,${MAIN_GROUP_NAME}`,

@@ -72,6 +72,20 @@ describe('domain & regex helpers edge cases', () => {
 });
 
 describe('privacy & preferences persistence guarantees', () => {
+  it('remembers primary source and failover per region without persisting node references', () => {
+    const prefs = createDefaultPreferences();
+    prefs.regions[0].primarySourceId = 'sub_b';
+    prefs.regions[0].autoBackup = true;
+    prefs.regions[1].primarySourceId = null;
+    prefs.regions[2].primarySourceId = 'node:Secret Relay';
+    const json = JSON.stringify(sanitizePreferencesForPersistence(prefs));
+    const restored = mergePreferencesSafely(createDefaultPreferences(), JSON.parse(json));
+    expect(restored.regions[0]).toMatchObject({ primarySourceId: 'sub_b', autoBackup: true });
+    expect(restored.regions[1].primarySourceId).toBeNull();
+    expect(restored.regions[2].primarySourceId).toBeUndefined();
+    expect(json).not.toContain('Secret Relay');
+  });
+
   it('preserves ad blocking choices and uses the full list for absent or invalid settings', () => {
     const prefs = createDefaultPreferences();
     for (const mode of ['off', 'ads-only', 'full'] as const) {
@@ -308,7 +322,7 @@ describe('end-to-end demo data full Mihomo YAML integrity', () => {
     expect(proxies).toHaveLength(18);
     // HK manual group contains ONLY the 2 manually picked nodes
     const hkGroup = groups.find((g) => g.name === '🇭🇰 香港');
-    expect(hkGroup?.proxies).toEqual(['✈️ Hong Kong 01 | IEPL', '🌐 香港 01 | 专线']);
+    expect(hkGroup?.proxies).toEqual(['✈️ 订阅来源 A · Hong Kong 01 | IEPL', '🌐 订阅来源 B · 香港 01 | 专线']);
     // Info nodes are NOT referenced by any policy group
     const allGroupRefs = groups.flatMap((g) => g.proxies);
     expect(allGroupRefs.some((name) => name.includes('剩余流量') || name.includes('Traffic'))).toBe(

@@ -154,7 +154,7 @@ export function Module2NodePool({
 
   const startRename = (node: PoolNode) => {
     setEditingNodeId(node.id);
-    setEditingName(node.customName ?? node.finalName);
+    setEditingName(node.matchName);
   };
 
   const commitRename = () => {

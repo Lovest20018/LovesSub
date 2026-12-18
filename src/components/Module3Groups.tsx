@@ -32,6 +32,7 @@ import type {
   PoolNode,
   RegionConfig,
   RegionMode,
+  ResolvedRegionGroup,
   RoutingGroupConfig,
   RoutingGroupId,
   SourceConfig,
@@ -68,6 +69,88 @@ const MODE_OPTIONS: Array<{ value: RegionMode; label: string; short: string }> =
   { value: 'fallback', label: '故障转移 (fallback)', short: '故障转移' },
   { value: 'select', label: '手动选择 (select)', short: '手动选择' },
 ];
+
+function SourceScope({
+  resolved, sources, onUpdate, onApplyAll,
+}: {
+  resolved: ResolvedRegionGroup;
+  sources: SourceConfig[];
+  onUpdate: (patch: Partial<RegionConfig>) => void;
+  onApplyAll: () => void;
+}) {
+  const { config, groupName, primarySourceId, primaryNodes, backupNodes, matchedNodes } = resolved;
+  const pooled = config.primarySourceId === null;
+  const missing = config.primarySourceId && !sources.some((source) => source.id === config.primarySourceId);
+  const counts = new Map<string, number>();
+  for (const node of matchedNodes) counts.set(node.sourceId, (counts.get(node.sourceId) ?? 0) + 1);
+  const first = sources.find((source) => source.id === matchedNodes[0]?.sourceId);
+
+  return (
+    <div className="space-y-2 rounded-xl bg-slate-50 px-3 py-2.5 text-xs dark:bg-slate-900/70">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label htmlFor={'primary-' + config.id} className="font-medium text-slate-700 dark:text-slate-200">
+          主力来源
+        </label>
+        <button
+          type="button"
+          onClick={onApplyAll}
+          disabled={Boolean(missing)}
+          title="仅同步主力来源和备用方式，不修改各地区的策略模式"
+          className="cursor-pointer text-[11px] text-indigo-700 hover:underline disabled:opacity-40 dark:text-indigo-300"
+        >
+          同步来源设置到所有地区
+        </button>
+      </div>
+      <select
+        id={'primary-' + config.id}
+        value={pooled ? '*' : config.primarySourceId ?? ''}
+        onChange={(event) => {
+          const id = event.target.value;
+          onUpdate({ primarySourceId: id === '*' ? null : id || undefined });
+        }}
+        className="block w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+      >
+        <option value="">首个有节点的来源{first ? ' · ' + getSourceGroupName(first) : ''}</option>
+        {missing && <option value={config.primarySourceId ?? ''}>原来源已删除，请重新选择</option>}
+        {sources.map((source) => (
+          <option key={source.id} value={source.id}>{getSourceGroupName(source)}（{counts.get(source.id) ?? 0}）</option>
+        ))}
+        <option value="*">全部来源一起{config.mode === 'url-test' ? '测速' : '故障转移'}</option>
+      </select>
+      {!pooled && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="text-[11px] text-slate-600 dark:text-slate-300">主力 {primaryNodes.length} · 备用 {backupNodes.length}</span>
+            <div role="group" aria-label={groupName + '备用方式'} className="inline-flex rounded-lg border border-slate-200 p-0.5 dark:border-slate-700">
+              {(['手动切备用', '自动兜底'] as const).map((label, index) => (
+                <button
+                  type="button"
+                  key={label}
+                  aria-pressed={Boolean(config.autoBackup) === (index === 1)}
+                  onClick={() => onUpdate({ autoBackup: index === 1 })}
+                  className="cursor-pointer rounded-md px-2 py-1 text-[11px] text-slate-600 aria-pressed:bg-indigo-600 aria-pressed:text-white dark:text-slate-300"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {primarySourceId && !primaryNodes.length && (
+            <p className="text-[11px] text-amber-700 dark:text-amber-300" role="status">
+              主力来源在本地区没有可用节点。
+              {backupNodes.length > 0 && (config.autoBackup ? '将直接使用备用。' : '默认 REJECT，需手动选择备用。')}
+            </p>
+          )}
+          <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+            {config.autoBackup
+              ? '同地区主力全部不可用时按顺序切到备用。Mihomo 会检查备用节点的可用性。'
+              : '地区组只检测主力。需要备用时，在默认代理或相关分流组中选「🛟 手动备用」，再挑选节点。'}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
 
 interface CandidateMeta {
   label: string;
@@ -648,6 +731,22 @@ export function Module3Groups({
                       ))}
                     </div>
 
+                    {usesSpeedtest && resolved && (
+                      <SourceScope
+                        resolved={resolved}
+                        sources={sources}
+                        onUpdate={(patch) => onUpdateRegion(region.id, patch)}
+                        onApplyAll={() => {
+                          for (const other of regions) {
+                            if (other.id !== region.id) onUpdateRegion(other.id, {
+                              primarySourceId: region.primarySourceId,
+                              autoBackup: region.autoBackup,
+                            });
+                          }
+                        }}
+                      />
+                    )}
+
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">节点纳管</span>
                       <div className="inline-flex rounded-lg border border-slate-200 p-0.5 text-[11px] dark:border-slate-700" role="group" aria-label="节点纳管方式">
@@ -753,7 +852,9 @@ export function Module3Groups({
                                     {node.finalName}
                                   </span>
                                   <span className="shrink-0 font-mono text-[10px] text-slate-500 dark:text-slate-400">
-                                    {regexMode ? node.type : node.sourcePrefix}
+                                    {checked && resolved?.primarySourceId
+                                      ? (node.sourceId === resolved.primarySourceId ? '主力' : '备用')
+                                      : regexMode ? node.type : node.sourcePrefix}
                                   </span>
                                 </label>
                               );

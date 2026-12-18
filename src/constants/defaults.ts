@@ -176,6 +176,7 @@ function defaultRegion(id: string, baseName: string, regex: string, exclude = RE
     autoSuffix: false,
     enabled: true,
     mode: 'select',
+    autoBackup: false,
     testUrl: DEFAULT_TEST_URL,
     interval: 300,
     tolerance: 50,

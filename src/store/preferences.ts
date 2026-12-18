@@ -145,6 +145,7 @@ export function mergePreferencesSafely(
       id,
       name,
       prefix: safeText(source.prefix),
+      nodeLabelMode: source.nodeLabelMode === 'none' || source.nodeLabelMode === 'prefix' ? source.nodeLabelMode : 'name',
       extractDnsAndHosts: readBoolean(source.extractDnsAndHosts, false),
       generateGroup: readBoolean(source.generateGroup, incomingVersion < 4),
       color: SOURCE_COLORS.has(source.color as string) ? source.color as SourceConfig['color'] : 'cyan',
@@ -161,6 +162,8 @@ export function mergePreferencesSafely(
       autoSuffix: incomingVersion >= 2 && readBoolean(region.autoSuffix, false),
       enabled: readBoolean(region.enabled, true),
       mode: region.mode === 'url-test' || region.mode === 'fallback' ? region.mode : 'select',
+      primarySourceId: region.primarySourceId === null ? null : safeId(region.primarySourceId) || undefined,
+      autoBackup: readBoolean(region.autoBackup, false),
       testUrl: safeUrl(region.testUrl, DEFAULT_TEST_URL),
       interval: typeof region.interval === 'number' && Number.isFinite(region.interval) && region.interval > 0
         ? region.interval : 300,

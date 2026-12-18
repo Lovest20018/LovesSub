@@ -17,7 +17,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { getSourceGroupName } from '../engine/nodePool';
+import { getNodePrefix, getSourceGroupName } from '../engine/nodePool';
 import type { ParsedSourceData, SourceColor, SourceConfig } from '../types';
 import { ALL_SOURCE_COLORS, SOURCE_COLOR_STYLES } from './sourceColors';
 
@@ -44,6 +44,8 @@ const FORMAT_LABELS: Record<ParsedSourceData['formatDetected'], string> = {
 
 const PRESET_PREFIX_EMOJIS = [
   '💎 ',
+  '🥛 ',
+  '😈 ',
   '✈️ ',
   '🌐 ',
   '⚡ ',
@@ -212,7 +214,7 @@ export function Module1Sources({
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
               <label htmlFor="new-source-name" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                来源名称
+                来源名称（默认写入节点名）
               </label>
               <input
                 id="new-source-name"
@@ -468,13 +470,23 @@ export function Module1Sources({
                           onChange={(e) =>
                             onUpdateSource(source.id, { prefix: e.target.value })
                           }
-                          placeholder="留空无前缀"
+                          placeholder="留空不加图标"
                           className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-900 dark:text-white focus:border-indigo-500 focus:outline-none"
                         />
                       </div>
                     </div>
 
                     <EmojiPrefixPicker value={source.prefix} onChange={(prefix) => onUpdateSource(source.id, { prefix })} />
+                    <label className="flex items-center gap-2 text-xs">
+                      导出节点名
+                      <select value={source.nodeLabelMode ?? 'name'}
+                        className="min-w-0 rounded-lg border border-slate-200 bg-white p-1.5 dark:border-slate-700 dark:bg-slate-900"
+                        onChange={(event) => onUpdateSource(source.id, { nodeLabelMode: event.target.value as SourceConfig['nodeLabelMode'] })}>
+                        <option value="name">前缀 + 来源名称 · 节点名</option>
+                        <option value="prefix">仅前缀 + 节点名</option>
+                        <option value="none">仅节点名</option>
+                      </select>
+                    </label>
 
                     {/* Color Swatches */}
                     <div className="flex items-center justify-between">
@@ -521,7 +533,7 @@ export function Module1Sources({
                     <span>提取专属 DoH 与 Hosts</span>
                   </label>
                   <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                    前缀：{source.prefix ? source.prefix.trim() : '无'}
+                    节点标识：{getNodePrefix(source, index).replace(/ · $/, '').trim() || '无'}
                   </span>
                 </div>
               </div>

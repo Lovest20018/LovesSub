@@ -4,6 +4,7 @@ export interface SourceConfig {
   id: string;
   name: string;
   prefix: string;
+  nodeLabelMode?: 'name' | 'prefix' | 'none';
   extractDnsAndHosts: boolean;
   generateGroup: boolean;
   color: SourceColor;
@@ -51,6 +52,7 @@ export interface PoolNode {
   sourceColor: SourceColor;
   rawIndex: number;
   rawName: string;
+  matchName: string;
   finalName: string;
   customName?: string;
   type: string;
@@ -73,6 +75,9 @@ export interface RegionConfig {
   autoSuffix: boolean;
   enabled: boolean;
   mode: RegionMode;
+  /** Undefined picks the first matching source. Null explicitly pools all sources. */
+  primarySourceId?: string | null;
+  autoBackup?: boolean;
   testUrl: string;
   interval: number;
   tolerance: number;
@@ -161,6 +166,9 @@ export interface ResolvedRegionGroup {
   config: RegionConfig;
   groupName: string;
   matchedNodes: PoolNode[];
+  primarySourceId?: string;
+  primaryNodes: PoolNode[];
+  backupNodes: PoolNode[];
   regexMatchedNodes: PoolNode[];
   regexError: string | null;
   emitted: boolean;

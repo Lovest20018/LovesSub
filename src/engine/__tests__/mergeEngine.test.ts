@@ -210,6 +210,39 @@ describe('mergeEngine: three-source DoH isolation, hosts merge, and fake-ip-filt
 });
 
 describe('mergeEngine: node prefixing, deduplication, and manual exclusion', () => {
+  it('keeps source identifiers on flag-prefixed nodes even with empty legacy prefixes', () => {
+    const prefs = createDefaultPreferences();
+    const sources = prefs.sources.map((s, i) => ({
+      ...s, name: ['🥛 US Provider', 'Provider', 'Other'][i], prefix: '', nodeLabelMode: i === 2 ? 'none' as const : 'name' as const,
+    }));
+    const flagName = '🇭🇰 Hong Kong 01';
+    const parsedBySource = Object.fromEntries(sources.map(s => [s.id,
+      parseSourceYaml(s.id, yaml.dump([{ name: flagName, type: 'ss', server: 'example.org', port: 443 }]))]));
+    const poolNodes = buildNodePool({ ...prefs, sources, parsedBySource, nodeOverrides: {} });
+    const result = buildMergedConfig({ ...prefs, sources, parsedBySource, poolNodes });
+    expect(poolNodes.map(n => n.finalName)).toEqual(['🥛 US Provider · ' + flagName, 'Provider · ' + flagName, flagName]);
+    expect(poolNodes[0].matchedRegionIds).toEqual(['hk']);
+    expect(result.resolvedRegions.find(r => r.config.id === 'us')?.matchedNodes).toHaveLength(0);
+    expect(result.configObject['proxy-groups']).toContainEqual({
+      name: '🇭🇰 香港', type: 'select', proxies: poolNodes.map(n => n.finalName),
+    });
+  });
+
+  it('preserves the original node when labels are off and avoids stacking on reimport', () => {
+    const prefs = createDefaultPreferences();
+    const source = prefs.sources[0];
+    const parsedBySource = parseDemoSources();
+    const raw = parsedBySource.selfhost.proxies[1];
+    const pool = () => buildNodePool({ ...prefs, parsedBySource, nodeOverrides: {} });
+    source.nodeLabelMode = 'none';
+    expect(pool()[1].finalName).toBe(raw.name);
+    source.nodeLabelMode = 'prefix';
+    expect(pool()[1].finalName).toBe('💎 SelfHost JP TYO Edge');
+    source.nodeLabelMode = 'name';
+    raw.name = pool()[1].finalName;
+    expect(pool()[1].finalName).toBe('💎 自建节点 · SelfHost JP TYO Edge');
+  });
+
   it('flags quota messages without excluding bandwidth-labelled nodes', () => {
     const prefs = createDefaultPreferences();
     const names = [
@@ -247,17 +280,17 @@ describe('mergeEngine: node prefixing, deduplication, and manual exclusion', () 
 
     // Already prefixed node "💎 SelfHost JP TYO Edge" must NOT become "💎 💎 SelfHost JP TYO Edge"
     const jpSelfHost = poolNodes.find((n) => n.id === 'selfhost::1');
-    expect(jpSelfHost?.finalName).toBe('💎 SelfHost JP TYO Edge');
+    expect(jpSelfHost?.finalName).toBe('💎 自建节点 · SelfHost JP TYO Edge');
 
     // Unprefixed node gets prefix
     const laxSelfHost = poolNodes.find((n) => n.id === 'selfhost::0');
-    expect(laxSelfHost?.finalName).toBe('💎 SelfHost US LAX Pro');
+    expect(laxSelfHost?.finalName).toBe('💎 自建节点 · SelfHost US LAX Pro');
 
     // Duplicate "香港 01 | 专线" in Provider B gets deduplicated with " #2"
     const subBHk1 = poolNodes.find((n) => n.id === 'sub_b::2');
     const subBHk2 = poolNodes.find((n) => n.id === 'sub_b::3');
-    expect(subBHk1?.finalName).toBe('🌐 香港 01 | 专线');
-    expect(subBHk2?.finalName).toBe('🌐 香港 01 | 专线 #2');
+    expect(subBHk1?.finalName).toBe('🌐 订阅来源 B · 香港 01 | 专线');
+    expect(subBHk2?.finalName).toBe('🌐 订阅来源 B · 香港 01 | 专线 #2');
   });
 
   it('respects manual node exclusion in proxies, groups, and DNS isolation', () => {
@@ -270,8 +303,8 @@ describe('mergeEngine: node prefixing, deduplication, and manual exclusion', () 
 
     const proxies = result.configObject.proxies as Array<{ name: string }>;
     const proxyNames = proxies.map((p) => p.name);
-    expect(proxyNames).not.toContain('💎 SelfHost US LAX Pro');
-    expect(proxyNames).toContain('💎 SelfHost JP TYO Edge');
+    expect(proxyNames).not.toContain('💎 自建节点 · SelfHost US LAX Pro');
+    expect(proxyNames).toContain('💎 自建节点 · SelfHost JP TYO Edge');
 
     // Disabled self-hosted node's domain must NOT appear in fake-ip-filter
     const dns = result.configObject.dns as Record<string, unknown>;
@@ -284,22 +317,23 @@ describe('mergeEngine: node prefixing, deduplication, and manual exclusion', () 
       proxies: string[];
     }>;
     const selfHostGroup = groups.find((g) => g.name === '💎 自建节点');
-    expect(selfHostGroup?.proxies).toEqual(['💎 SelfHost JP TYO Edge']);
+    expect(selfHostGroup?.proxies).toEqual(['💎 自建节点 · SelfHost JP TYO Edge']);
   });
 });
 
 describe('portable default groups', () => {
-  it('exports ten select groups in order, including Other in Telegram', () => {
+  it('exports service groups followed by the ad selector, including Other in Telegram', () => {
     const { result } = buildDemoMerged();
     const groups = result.configObject['proxy-groups'] as Array<{ name: string; type: string; proxies: string[] }>;
     const regions = ['🇭🇰 香港', '🇺🇸 美国', '🇯🇵 日本', '🇸🇬 新加坡', '🌍 其他'];
     expect(groups.map((group) => group.name)).toEqual([
-      '🚀默认代理', ...regions, '🤖AI', '▶️Youtube', '🔍Google', '✈️Telegram',
+      '🚀默认代理', ...regions, '🤖AI', '▶️Youtube', '🔍Google', '✈️Telegram', '🛑 广告拦截',
     ]);
     expect(groups.every((group) => group.type === 'select')).toBe(true);
     expect(groups[0].proxies).toEqual(regions);
     expect(groups[6].proxies).toEqual(['🇺🇸 美国', '🇯🇵 日本', '🇸🇬 新加坡', '🇭🇰 香港', '🌍 其他']);
-    for (const group of groups.slice(7)) {
+    expect(groups.at(-1)?.proxies).toEqual(['REJECT', 'DIRECT']);
+    for (const group of groups.slice(7, -1)) {
       expect(group.proxies).toEqual(['🚀默认代理', ...regions]);
     }
     expect(result.configObject['rule-providers']).toMatchObject({
@@ -363,7 +397,7 @@ describe('AWAvenue ad blocking', () => {
     });
     expect((doc.rules as string[]).slice(0, 5)).toEqual([
       exception, 'RULE-SET,private_domain,DIRECT', 'RULE-SET,private_ip,DIRECT,no-resolve',
-      'RULE-SET,awavenue,REJECT', 'RULE-SET,ai,🤖AI',
+      'RULE-SET,awavenue,🛑 广告拦截', 'RULE-SET,ai,🤖AI',
     ]);
     expect(doc).toMatchObject({ ipv6: true, dns: { ipv6: false } });
   });
@@ -384,7 +418,7 @@ describe('AWAvenue ad blocking', () => {
       },
     });
     expect(result.configObject['rule-providers']).not.toHaveProperty('awavenue');
-    expect((result.configObject.rules as string[])[0]).toBe('RULE-SET,awavenue_ads_only,REJECT');
+    expect((result.configObject.rules as string[])[0]).toBe('RULE-SET,awavenue_ads_only,🛑 广告拦截');
     expect(result.configObject).toMatchObject({ ipv6: true, dns: { ipv6: true } });
   });
 
@@ -410,6 +444,7 @@ describe('AWAvenue ad blocking', () => {
       mutatePrefs: ({ settings }) => { settings.adBlockMode = 'off'; },
     });
     expect(result.yamlText.toLowerCase()).not.toContain('awavenue');
+    expect(result.yamlText).not.toContain('🛑 广告拦截');
     expect(result.configObject.rules).toContain('RULE-SET,cn_domain,DIRECT');
   });
 });
@@ -589,17 +624,108 @@ describe('mergeEngine: custom routing groups, provider keys and rule previews', 
   });
 });
 
+describe('region source scope', () => {
+  type Group = { name: string; type: string; proxies: string[]; url?: string; interval?: number; tolerance?: number };
+  const hk = '🇭🇰 香港';
+  const a = ['✈️ 订阅来源 A · Hong Kong 01 | IEPL', '✈️ 订阅来源 A · Hong Kong 02 | IEPL'];
+  const b = ['🌐 订阅来源 B · 香港 01 | 专线', '🌐 订阅来源 B · 香港 01 | 专线 #2'];
+  function scoped(patch: Partial<ReturnType<typeof createDefaultPreferences>['regions'][number]>, overrides?: Record<string, NodeOverride>) {
+    const { result } = buildDemoMerged({
+      overrides,
+      mutatePrefs: ({ regions }) => Object.assign(regions[0], { mode: 'url-test' }, patch),
+    });
+    const groups = (yaml.load(result.yamlText) as { 'proxy-groups': Group[] })['proxy-groups'];
+    const region = groups.find((group) => group.name === (patch.customName || hk))!;
+    const child = groups.find((group) => group.name === region.proxies[0]);
+    return { result, region, child, groups };
+  }
+
+  it.each(['url-test', 'fallback'] as const)('limits %s checks to the first matching source by default', (mode) => {
+    const { region, groups, result } = scoped({ mode });
+    expect(result.resolvedRegions[0].primarySourceId).toBe('sub_a');
+    expect(groups.filter(g => g.name.startsWith(hk))).toHaveLength(1);
+    expect(region).toMatchObject({ type: mode, proxies: a, interval: 300, lazy: true });
+    expect(groups).toContainEqual({ name: '🛟 手动备用', type: 'select', proxies: b });
+    expect(result.mainGroupProxies.at(-1)).toBe('🛟 手动备用');
+    expect(result.mainGroupProxies[0]).toBe(hk);
+    expect(region.tolerance).toBe(mode === 'url-test' ? 50 : undefined);
+  });
+
+  it('pins by id for renamed nodes, respecting manual picks and disabled nodes', () => {
+    const { region, groups } = scoped({
+      primarySourceId: 'sub_b', matchMode: 'manual',
+      manualNodeIds: ['sub_a::2', 'sub_b::2', 'sub_b::3'],
+    }, { 'sub_b::2': { customName: 'My node' }, 'sub_b::3': { enabled: false } });
+    expect(region.proxies).toEqual(['🌐 订阅来源 B · My node']);
+    expect(groups).toContainEqual({ name: '🛟 手动备用', type: 'select', proxies: [a[0]] });
+  });
+
+  it('shares identical backups but limits service groups to their own region candidates', () => {
+    const { result } = buildDemoMerged({ mutatePrefs: (prefs) => {
+      for (const r of prefs.regions) r.mode = 'url-test';
+      prefs.routingGroups.find(g => g.id === 'ai')!.candidates = ['region:hk'];
+    } });
+    const groups = result.configObject['proxy-groups'] as Group[];
+    const backups = groups.filter(g => g.name.startsWith('🛟 手动备用'));
+    expect(backups).toHaveLength(2);
+    expect(backups[0].proxies.length).toBeGreaterThan(b.length);
+    expect(backups[1].proxies).toEqual(b);
+    expect(groups.find(g => g.name === '🤖AI')?.proxies).toEqual([hk, backups[1].name]);
+    expect(groups.find(g => g.name === '▶️Youtube')?.proxies.at(-1)).toBe(backups[0].name);
+  });
+
+  it('uses all primary nodes before backups even when the primary speed-test group fails', () => {
+    const { region, child } = scoped({ primarySourceId: 'sub_b', autoBackup: true,
+      interval: 420, lazy: false, tolerance: 28, excludedNodeIds: ['sub_a::2'] });
+    expect(child).toMatchObject({ type: 'url-test', hidden: true, proxies: b, interval: 420, lazy: false, tolerance: 28 });
+    expect(region).toMatchObject({ type: 'fallback', proxies: [child!.name, ...b, a[1]], interval: 420, lazy: false });
+    expect(region.tolerance).toBeUndefined();
+  });
+
+  it('orders fallback by primary first without an unnecessary subgroup', () => {
+    const { region, child } = scoped({ mode: 'fallback', primarySourceId: 'sub_b', autoBackup: true });
+    expect(region).toMatchObject({ type: 'fallback', proxies: [...b, ...a] });
+    expect(child).toBeUndefined();
+  });
+
+  it('keeps an absent primary explicit and does not silently test a backup', () => {
+    const manual = scoped({ primarySourceId: 'deleted' });
+    expect(manual.region).toEqual({ name: hk, type: 'select', proxies: ['REJECT', ...a, ...b] });
+    expect(manual.result.warnings[0]).toContain('主力来源');
+    const automatic = scoped({ primarySourceId: 'sub_a', autoBackup: true },
+      { 'sub_a::2': { enabled: false }, 'sub_a::3': { enabled: false } });
+    expect(automatic.region).toMatchObject({ type: 'fallback', proxies: b });
+    expect(automatic.result.warnings[0]).toContain('仅使用备用');
+  });
+
+  it('supports explicit pooling, single-source, and unscoped select groups', () => {
+    expect(scoped({ primarySourceId: null }).region).toMatchObject({ type: 'url-test', proxies: [...a, ...b] });
+    expect(scoped({ excludedNodeIds: ['sub_b::2', 'sub_b::3'] }).region).toMatchObject({ type: 'url-test', proxies: a });
+    expect(scoped({ mode: 'select', primarySourceId: 'sub_b', autoBackup: true }).region)
+      .toEqual({ name: hk, type: 'select', proxies: [...a, ...b] });
+  });
+
+  it('keeps generated names distinct from node names', () => {
+    const { child, groups } = scoped({ autoBackup: true, customName: '✈️ 订阅来源 A · ' + hk }, { 'sub_a::2': { customName: hk + ' · 主力测速' } });
+    expect(child?.name).toBe('✈️ 订阅来源 A · ' + hk + ' · 主力测速 #2');
+    expect(new Set(groups.map((group) => group.name)).size).toBe(groups.length);
+  });
+});
+
 describe('mergeEngine: region auto/manual switching & empty group auto-pruning', () => {
   it('keeps default region names clean without "自动" suffix and supports optional autoSuffix sync', () => {
     const { result } = buildDemoMerged({
       mutatePrefs: (prefs) => {
-        prefs.regions.find((r) => r.id === 'us')!.mode = 'url-test';
+        const us = prefs.regions.find((r) => r.id === 'us')!;
+        us.mode = 'url-test';
+        us.primarySourceId = null;
         prefs.routingGroups.find((g) => g.id === 'disney')!.enabled = true;
 
         // Opt-in autoSuffix=true on JP switched to fallback appends "故障转移"
         const jp = prefs.regions.find((r) => r.id === 'jp')!;
         jp.autoSuffix = true;
         jp.mode = 'fallback';
+        jp.primarySourceId = null;
         jp.interval = 600;
         jp.lazy = false;
       },
@@ -839,7 +965,7 @@ describe('mergeEngine: FlClash/Mihomo spec compliance & js-yaml serialization', 
     expect(yamlText).toContain(MAIN_GROUP_NAME);
     expect(yamlText).toContain(ALL_NODES_GROUP_NAME);
     expect(yamlText).toContain('🇭🇰 香港');
-    expect(yamlText).toContain('✈️ HK Node 1');
+    expect(yamlText).toContain('✈️ 订阅来源 A · HK Node 1');
     expect(yamlText).not.toMatch(/\\u[0-9a-fA-F]{4}/);
 
     // Must NOT emit YAML anchors/aliases (noRefs: true)
