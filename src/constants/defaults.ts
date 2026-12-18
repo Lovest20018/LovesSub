@@ -351,6 +351,7 @@ export const ROUTING_GROUP_QUICK_TEMPLATES: RoutingGroupConfig[] = [
 
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   mirrorPreset: 'github',
+  adBlockMode: 'full',
   customMirrorPrefix: RULE_MIRROR_URLS.github,
   dnsIpv6: false,
   allowLan: false,

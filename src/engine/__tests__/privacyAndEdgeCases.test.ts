@@ -72,6 +72,18 @@ describe('domain & regex helpers edge cases', () => {
 });
 
 describe('privacy & preferences persistence guarantees', () => {
+  it('preserves ad blocking choices and uses the full list for absent or invalid settings', () => {
+    const prefs = createDefaultPreferences();
+    for (const mode of ['off', 'ads-only', 'full'] as const) {
+      prefs.settings.adBlockMode = mode;
+      expect(sanitizePreferencesForPersistence(prefs).settings.adBlockMode).toBe(mode);
+    }
+    for (const adBlockMode of [undefined, 'unknown', true]) {
+      const restored = mergePreferencesSafely(createDefaultPreferences(), { settings: { adBlockMode } });
+      expect(restored.settings.adBlockMode).toBe('full');
+    }
+  });
+
   it('keeps the new defaults across a preferences round trip', () => {
     const defaults = createDefaultPreferences();
     const saved = JSON.parse(JSON.stringify(sanitizePreferencesForPersistence(defaults)));

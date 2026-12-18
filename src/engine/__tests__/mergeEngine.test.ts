@@ -339,9 +339,78 @@ describe('portable default groups', () => {
       mutatePrefs: (prefs) => prefs.routingGroups.push(...ROUTING_GROUP_QUICK_TEMPLATES.slice(0, 2)),
     });
     const rules = result.configObject.rules as string[];
-    expect(rules.slice(2, 6)).toEqual([
+    const start = rules.indexOf('RULE-SET,openai,🤖 OpenAI');
+    expect(start).toBeGreaterThan(0);
+    expect(rules.slice(start, start + 4)).toEqual([
       'RULE-SET,openai,🤖 OpenAI', 'RULE-SET,anthropic,🧠 Claude', 'RULE-SET,ai,🤖AI', 'RULE-SET,youtube,▶️Youtube',
     ]);
+  });
+});
+
+describe('AWAvenue ad blocking', () => {
+  it('uses the full domain list after explicit exceptions and private routes, ahead of other policies', () => {
+    const exception = 'DOMAIN,allow.example,DIRECT';
+    const { result } = buildDemoMerged({
+      mutatePrefs: (prefs) => { prefs.customRulesText = exception; },
+    });
+    const doc = yaml.load(result.yamlText) as Record<string, unknown>;
+    expect(doc['rule-providers']).toMatchObject({
+      awavenue: {
+        type: 'http', behavior: 'domain', format: 'mrs', interval: 86400,
+        path: './ruleset/awavenue.mrs',
+        url: 'https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Clash.mrs',
+      },
+    });
+    expect((doc.rules as string[]).slice(0, 5)).toEqual([
+      exception, 'RULE-SET,private_domain,DIRECT', 'RULE-SET,private_ip,DIRECT,no-resolve',
+      'RULE-SET,awavenue,REJECT', 'RULE-SET,ai,🤖AI',
+    ]);
+    expect(doc).toMatchObject({ ipv6: true, dns: { ipv6: false } });
+  });
+
+  it('uses a separate cache for ads-only and supports jsDelivr without default direct rules', () => {
+    const { result } = buildDemoMerged({
+      mutatePrefs: ({ settings }) => {
+        settings.mirrorPreset = 'jsdelivr';
+        settings.adBlockMode = 'ads-only';
+        settings.enableDefaultDirectRules = false;
+        settings.dnsIpv6 = true;
+      },
+    });
+    expect(result.configObject['rule-providers']).toMatchObject({
+      awavenue_ads_only: {
+        url: 'https://cdn.jsdelivr.net/gh/TG-Twilight/AWAvenue-Ads-Rule@main/Filters/AWAvenue-Ads-Rule-Clash-Only.Ads.mrs',
+        path: './ruleset/awavenue_ads_only.mrs',
+      },
+    });
+    expect(result.configObject['rule-providers']).not.toHaveProperty('awavenue');
+    expect((result.configObject.rules as string[])[0]).toBe('RULE-SET,awavenue_ads_only,REJECT');
+    expect(result.configObject).toMatchObject({ ipv6: true, dns: { ipv6: true } });
+  });
+
+  it('does not use the MetaCubeX custom prefix for ads or override custom providers', () => {
+    const { result } = buildDemoMerged({
+      mutatePrefs: (prefs) => {
+        prefs.settings.mirrorPreset = 'custom';
+        prefs.settings.customMirrorPrefix = 'https://mirror.example/geo';
+        prefs.routingGroups.push({
+          ...ROUTING_GROUP_QUICK_TEMPLATES[0],
+          mrsProviders: [{ key: 'awavenue', behavior: 'domain', relativePath: 'geosite/openai.mrs' }],
+        });
+      },
+    });
+    expect(result.configObject['rule-providers']).toMatchObject({
+      awavenue: { url: expect.stringContaining('https://raw.githubusercontent.com/TG-Twilight/') },
+      awavenue_2: { url: 'https://mirror.example/geo/geosite/openai.mrs' },
+    });
+  });
+
+  it('omits both the provider and rule when switched off', () => {
+    const { result } = buildDemoMerged({
+      mutatePrefs: ({ settings }) => { settings.adBlockMode = 'off'; },
+    });
+    expect(result.yamlText.toLowerCase()).not.toContain('awavenue');
+    expect(result.configObject.rules).toContain('RULE-SET,cn_domain,DIRECT');
   });
 });
 

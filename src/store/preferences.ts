@@ -226,6 +226,8 @@ export function mergePreferencesSafely(
   const baseline = defaults.settings;
   const port = savedSettings.dnsListenPort;
   const settings: ExportSettings = {
+    adBlockMode: savedSettings.adBlockMode === 'full' || savedSettings.adBlockMode === 'ads-only' || savedSettings.adBlockMode === 'off'
+      ? savedSettings.adBlockMode : baseline.adBlockMode,
     mirrorPreset: savedSettings.mirrorPreset === 'github' || savedSettings.mirrorPreset === 'jsdelivr' || savedSettings.mirrorPreset === 'custom'
       ? savedSettings.mirrorPreset : baseline.mirrorPreset,
     customMirrorPrefix: safeUrl(savedSettings.customMirrorPrefix, baseline.customMirrorPrefix),

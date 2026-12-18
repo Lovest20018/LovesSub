@@ -418,13 +418,49 @@ export function Module4Export({
               </p>
             </div>
 
+            <fieldset className="min-w-0 space-y-2">
+              <legend className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
+                <Shield className="h-3.5 w-3.5 text-indigo-500" />
+                秋风广告过滤 · AWAvenue
+              </legend>
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-900">
+                {([
+                  ['full', '完整版'],
+                  ['ads-only', '仅广告'],
+                  ['off', '关闭'],
+                ] as const).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={settings.adBlockMode === mode}
+                    onClick={() => onUpdateSettings({ adBlockMode: mode })}
+                    className="cursor-pointer rounded-lg py-1.5 text-xs font-medium text-slate-600 hover:text-indigo-600 aria-pressed:bg-white aria-pressed:text-slate-900 aria-pressed:shadow-xs dark:text-slate-400 dark:aria-pressed:bg-indigo-500 dark:aria-pressed:text-white"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                {settings.adBlockMode === 'off'
+                  ? '不导出秋风规则集和拦截规则。'
+                  : <>
+                      {settings.adBlockMode === 'full'
+                        ? '拦截广告、部分追踪和不受欢迎的请求。遇到误拦可切换到「仅广告」。'
+                        : '仅拦截广告域名，减少误拦。'}
+                      命中后使用 REJECT。手写前置规则和私有网络直连优先。
+                      每天通过 {settings.mirrorPreset === 'jsdelivr' ? 'jsDelivr' : 'GitHub Raw'} 更新。
+                      {settings.mirrorPreset === 'custom' && '自定义镜像前缀仅用于 MetaCubeX。'}
+                    </>}
+              </p>
+            </fieldset>
+
             {/* Boolean Toggles */}
             <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border-t border-slate-100 dark:border-slate-800/80 pt-1">
               {[
                 {
                   key: 'dnsIpv6' as const,
                   title: 'dns.ipv6',
-                  desc: '允许 DNS 返回 AAAA 记录（双端建议默认关闭）',
+                  desc: '允许 DNS 返回 AAAA 记录。全局 ipv6 保持开启，此项仅控制 DNS 应答。',
                   value: settings.dnsIpv6,
                 },
                 {

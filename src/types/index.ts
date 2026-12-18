@@ -128,11 +128,13 @@ export interface RoutingGroupConfig {
 }
 
 export type RuleMirrorPreset = 'github' | 'jsdelivr' | 'custom';
+export type AdBlockMode = 'full' | 'ads-only' | 'off';
 
 export type UncheckedNodeMode = 'omit' | 'keep-unreferenced';
 
 export interface ExportSettings {
   mirrorPreset: RuleMirrorPreset;
+  adBlockMode: AdBlockMode;
   customMirrorPrefix: string;
   dnsIpv6: boolean;
   allowLan: boolean;

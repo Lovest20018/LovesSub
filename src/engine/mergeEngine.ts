@@ -87,6 +87,16 @@ export function getEffectiveMirrorPrefix(settings: ExportSettings): string {
   return RULE_MIRROR_URLS[settings.mirrorPreset];
 }
 
+const AWAVENUE_PREFIX = {
+  github: 'https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters',
+  jsdelivr: 'https://cdn.jsdelivr.net/gh/TG-Twilight/AWAvenue-Ads-Rule@main/Filters',
+};
+
+const AWAVENUE_PROVIDERS = {
+  full: { key: 'awavenue', behavior: 'domain', relativePath: 'AWAvenue-Ads-Rule-Clash.mrs' },
+  'ads-only': { key: 'awavenue_ads_only', behavior: 'domain', relativePath: 'AWAvenue-Ads-Rule-Clash-Only.Ads.mrs' },
+} satisfies Record<Exclude<ExportSettings['adBlockMode'], 'off'>, RoutingMrsProviderSpec>;
+
 export function getDefaultMainGroupCandidates(regions: RegionConfig[]): CandidateRef[] {
   return regions.map((region) => `region:${region.id}`);
 }
@@ -601,13 +611,15 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
   // 8. Register providers before normalizing user rules that may reference them.
   const mirrorPrefix = getEffectiveMirrorPrefix(settings);
   const ruleProviders = new Map<string, MihomoRuleProvider>();
+  const adProvider = settings.adBlockMode === 'off' ? null : AWAVENUE_PROVIDERS[settings.adBlockMode];
   const usedProviderKeys = new Set([
+    ...(adProvider ? [adProvider] : []),
     ...Object.values(BUILTIN_ROUTING_PROVIDERS).flat(),
     ...PRIVATE_DIRECT_PROVIDERS,
     ...CN_DIRECT_PROVIDERS,
   ].map((provider) => provider.key));
 
-  const addMrsProvider = (provider: RoutingMrsProviderSpec, custom = false): string => {
+  const addMrsProvider = (provider: RoutingMrsProviderSpec, custom = false, prefix = mirrorPrefix): string => {
     let key = provider.key;
     if (custom) {
       for (let suffix = 2; usedProviderKeys.has(key); suffix += 1) key = `${provider.key}_${suffix}`;
@@ -617,7 +629,7 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
       type: 'http',
       behavior: provider.behavior,
       format: 'mrs',
-      url: `${mirrorPrefix}/${provider.relativePath}`,
+      url: `${prefix}/${provider.relativePath}`,
       path: `./ruleset/${key}.mrs`,
       interval: 86400,
     });
@@ -627,6 +639,9 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
   const privateKeys = settings.enableDefaultDirectRules
     ? PRIVATE_DIRECT_PROVIDERS.map((provider) => addMrsProvider(provider))
     : [];
+  // Custom prefixes point into MetaCubeX's geo tree, not the AWAvenue repository.
+  const adPrefix = settings.mirrorPreset === 'jsdelivr' ? AWAVENUE_PREFIX.jsdelivr : AWAVENUE_PREFIX.github;
+  const adKeys = adProvider ? [addMrsProvider(adProvider, false, adPrefix)] : [];
   for (const group of resolvedRoutingGroups) {
     if (!group.enabled) continue;
     const config = routingGroupMap.get(group.id)!;
@@ -665,6 +680,7 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
   const rules = [
     ...prependRules,
     ...providerRules(privateKeys, 'DIRECT'),
+    ...providerRules(adKeys, 'REJECT'),
     ...resolvedRoutingGroups.flatMap((group) => group.emittedRules),
     ...providerRules(cnKeys, 'DIRECT'),
     `MATCH,${MAIN_GROUP_NAME}`,

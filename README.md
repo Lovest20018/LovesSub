@@ -34,7 +34,7 @@ LovestSUB 针对**私有 DNS 机场融合场景**做了完整的底层处理与�
 
 ## 在线使用与离线下载
 
-- **[在线静态网站（GitHub Pages）](https://lovest20018.github.io/LovesSub/?v=1.3.1)** 打开时会绕过缓存检查本站版本，只在尚未操作时自动切换新版。点击右上角「下载离线版」可保存单文件 `LovestSUB-offline.html`。离线版不联网检查版本。
+- **[在线静态网站（GitHub Pages）](https://lovest20018.github.io/LovesSub/?v=1.4.0)** 打开时会绕过缓存检查本站版本，只在尚未操作时自动切换新版。点击右上角「下载离线版」可保存单文件 `LovestSUB-offline.html`。离线版不联网检查版本。
 - **GitHub Releases 离线包**：前往仓库 [Releases](https://github.com/Lovest20018/LovesSub/releases) 下载 `LovestSUB-offline.html`（双击直接打开使用）或 `LovestSUB-dist.zip`（适合直接托管到静态服务器），并附 `SHA256SUMS.txt` 校验文件。
 
 ---
@@ -64,6 +64,14 @@ LovestSUB 针对**私有 DNS 机场融合场景**做了完整的底层处理与�
 已有用户会保留已保存的分组偏好。如需切换到新默认值，可先导出偏好备份，再点击「恢复默认」。此操作会重置来源、分组、自定义规则及导出设置。
 
 ---
+
+## 秋风广告过滤
+
+在「诊断与导出」选择 [AWAvenue 秋风广告规则](https://github.com/TG-Twilight/AWAvenue-Ads-Rule) 的完整版、仅广告或关闭。默认使用完整版，旧偏好没有该选项时也会启用。仅广告版适合排查误拦截。关闭后不生成秋风规则或下载地址。
+
+Mihomo 客户端每 24 小时更新域名规则集，命中时执行 `REJECT`。规则顺序为手写前置规则 → 私有网络直连（若启用）→ 秋风 → 服务分流 → 国内直连（若启用）→ 默认代理。可用前置规则放行个别域名。选择 jsDelivr 时秋风同步使用 jsDelivr，MetaCubeX 自定义前缀不会替换秋风的 GitHub Raw 地址。
+
+全局 `ipv6: true` 保持开启。`dns.ipv6` 默认关闭，只控制 Mihomo DNS 是否返回 AAAA 记录。需要通过该 DNS 解析 IPv6 域名时可单独打开。
 
 ## Mihomo 客户端导入指南（自带私有 DNS 机场必读）
 
