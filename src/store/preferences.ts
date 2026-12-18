@@ -161,7 +161,8 @@ export function mergePreferencesSafely(
       customName: incomingVersion < 2 ? '' : safeText(region.customName),
       autoSuffix: incomingVersion >= 2 && readBoolean(region.autoSuffix, false),
       enabled: readBoolean(region.enabled, true),
-      mode: region.mode === 'url-test' || region.mode === 'fallback' ? region.mode : 'select',
+      mode: region.mode === 'url-test' || region.mode === 'fallback' || region.mode === 'smart'
+        ? region.mode : 'select',
       primarySourceId: region.primarySourceId === null ? null : safeId(region.primarySourceId) || undefined,
       autoBackup: readBoolean(region.autoBackup, false),
       testUrl: safeUrl(region.testUrl, DEFAULT_TEST_URL),

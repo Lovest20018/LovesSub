@@ -35,6 +35,7 @@ export function getNodePrefix(source: SourceConfig, index: number): string {
 
 const REGION_MODE_SUFFIXES: Record<RegionConfig['mode'], string> = {
   'url-test': '自动',
+  smart: '智能',
   fallback: '故障转移',
   select: '手动',
 };
@@ -45,7 +46,7 @@ export function getRegionGroupName(region: RegionConfig): string {
   }
   const strippedBase = region.baseName
     .trim()
-    .replace(/(自动|手动|故障转移)$/, '')
+    .replace(/(自动|智能|手动|故障转移)$/, '')
     .trim();
   return `${strippedBase}${REGION_MODE_SUFFIXES[region.mode]}`;
 }

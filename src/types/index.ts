@@ -65,7 +65,7 @@ export interface PoolNode {
   rawProxy: RawProxy;
 }
 
-export type RegionMode = 'url-test' | 'fallback' | 'select';
+export type RegionMode = 'url-test' | 'smart' | 'fallback' | 'select';
 export type RegionMatchMode = 'regex' | 'manual';
 
 export interface RegionConfig {
@@ -247,6 +247,7 @@ export interface MergeResult {
   fakeIpAudit: FakeIpAudit;
   emittedProxyCount: number;
   emittedGroupCount: number;
+  smartGroupCount: number;
   emittedRuleCount: number;
   prunedGroupNames: string[];
   warnings: string[];

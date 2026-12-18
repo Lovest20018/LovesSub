@@ -74,13 +74,14 @@ describe('domain & regex helpers edge cases', () => {
 describe('privacy & preferences persistence guarantees', () => {
   it('remembers primary source and failover per region without persisting node references', () => {
     const prefs = createDefaultPreferences();
+    prefs.regions[0].mode = 'smart';
     prefs.regions[0].primarySourceId = 'sub_b';
     prefs.regions[0].autoBackup = true;
     prefs.regions[1].primarySourceId = null;
     prefs.regions[2].primarySourceId = 'node:Secret Relay';
     const json = JSON.stringify(sanitizePreferencesForPersistence(prefs));
     const restored = mergePreferencesSafely(createDefaultPreferences(), JSON.parse(json));
-    expect(restored.regions[0]).toMatchObject({ primarySourceId: 'sub_b', autoBackup: true });
+    expect(restored.regions[0]).toMatchObject({ mode: 'smart', primarySourceId: 'sub_b', autoBackup: true });
     expect(restored.regions[1].primarySourceId).toBeNull();
     expect(restored.regions[2].primarySourceId).toBeUndefined();
     expect(json).not.toContain('Secret Relay');

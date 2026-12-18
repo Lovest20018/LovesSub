@@ -18,6 +18,7 @@ import type {
   ParsedSourceData,
   PoolNode,
   RegionConfig,
+  RegionMode,
   ResolvedRegionGroup,
   ResolvedRoutingCandidate,
   ResolvedRoutingGroup,
@@ -47,7 +48,8 @@ export interface MergeEngineInput {
 interface MihomoProxyGroup {
   name: string;
   hidden?: boolean;
-  type: 'select' | 'url-test' | 'fallback';
+  type: RegionMode;
+  'max-failed-times'?: number;
   url?: string;
   interval?: number;
   tolerance?: number;
@@ -66,7 +68,7 @@ interface MihomoRuleProvider {
 
 function testedGroup(
   name: string,
-  type: 'url-test' | 'fallback',
+  type: Exclude<RegionMode, 'select'>,
   proxies: string[],
   region: RegionConfig
 ): MihomoProxyGroup {
@@ -77,9 +79,10 @@ function testedGroup(
     interval: Number.isFinite(interval) && interval > 0 ? Math.max(1, Math.round(interval)) : 300,
     lazy: Boolean(lazy),
   };
-  if (type === 'url-test') {
-    group.tolerance = Number.isFinite(tolerance) && tolerance >= 0 ? Math.round(tolerance) : 50;
+  if (type === 'url-test' || type === 'smart') {
+    group.tolerance = Number.isFinite(tolerance) && tolerance >= 0 ? Math.min(65535, Math.round(tolerance)) : 50;
   }
+  if (type === 'smart') group['max-failed-times'] = 5;
   return group;
 }
 
@@ -109,7 +112,7 @@ function buildRegionGroups(region: ResolvedRegionGroup, usedNames: Set<string>):
     return [testedGroup(groupName, 'fallback', [...primary, ...backup], config)];
   }
 
-  const primaryName = reserveGroupName(groupName + ' · 主力测速', usedNames);
+  const primaryName = reserveGroupName(groupName + (config.mode === 'smart' ? ' · 主力智能' : ' · 主力测速'), usedNames);
   const inner = testedGroup(primaryName, config.mode, primary, config);
   inner.hidden = true;
   // A group probe can fail on a single selected node. Check the individual
@@ -857,6 +860,7 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
     },
     emittedProxyCount: emittedNodes.length,
     emittedGroupCount: proxyGroups.length,
+    smartGroupCount: proxyGroups.filter(group => group.type === 'smart').length,
     emittedRuleCount: rules.length,
     prunedGroupNames,
     warnings,

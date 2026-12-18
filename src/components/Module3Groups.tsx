@@ -66,6 +66,7 @@ type SubPanel = 'regions' | 'sources' | 'routing';
 
 const MODE_OPTIONS: Array<{ value: RegionMode; label: string; short: string }> = [
   { value: 'url-test', label: '自动测速 (url-test)', short: '自动测速' },
+  { value: 'smart', label: '智能选择（FlClash · Concord Smart）', short: '智能选择' },
   { value: 'fallback', label: '故障转移 (fallback)', short: '故障转移' },
   { value: 'select', label: '手动选择 (select)', short: '手动选择' },
 ];
@@ -115,7 +116,7 @@ function SourceScope({
         {sources.map((source) => (
           <option key={source.id} value={source.id}>{getSourceGroupName(source)}（{counts.get(source.id) ?? 0}）</option>
         ))}
-        <option value="*">全部来源一起{config.mode === 'url-test' ? '测速' : '故障转移'}</option>
+        <option value="*">全部来源一起{config.mode === 'smart' ? '智能选择' : config.mode === 'url-test' ? '测速' : '故障转移'}</option>
       </select>
       {!pooled && (
         <>
@@ -143,7 +144,7 @@ function SourceScope({
           )}
           <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
             {config.autoBackup
-              ? '同地区主力全部不可用时按顺序切到备用。Mihomo 会检查备用节点的可用性。'
+              ? '同地区主力全部不可用时按顺序切到备用。客户端也会检查备用节点的可用性。'
               : '地区组只检测主力。需要备用时，在默认代理或相关分流组中选「🛟 手动备用」，再挑选节点。'}
           </p>
         </>
@@ -651,13 +652,14 @@ export function Module3Groups({
                 !manualQuery || node.finalName.toLowerCase().includes(manualQuery) || node.server.toLowerCase().includes(manualQuery)
               );
               const usesSpeedtest = region.mode !== 'select';
+              const usesTolerance = region.mode === 'url-test' || region.mode === 'smart';
               const testLabel = region.testUrl.trim() && region.testUrl.trim() !== DEFAULT_TEST_URL
                 ? '自定义测速' : '204 测速';
               const parameterSummary = usesSpeedtest
                 ? [
                     testLabel,
                     `${region.interval}s`,
-                    region.mode === 'url-test' ? `容差 ${region.tolerance}ms` : '',
+                    usesTolerance ? `容差 ${region.tolerance}ms` : '',
                     region.lazy ? 'lazy' : '',
                     region.autoSuffix ? '自动后缀' : '',
                   ].filter(Boolean).join(' · ')
@@ -716,7 +718,7 @@ export function Module3Groups({
                   </div>
 
                   <div className="space-y-2.5 px-4 py-3">
-                    <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100/80 p-1 dark:bg-slate-900/80" role="group" aria-label="策略模式">
+                    <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100/80 p-1 sm:grid-cols-4 dark:bg-slate-900/80" role="group" aria-label="策略模式">
                       {MODE_OPTIONS.map((mode) => (
                         <button
                           key={mode.value}
@@ -727,10 +729,16 @@ export function Module3Groups({
                           className="cursor-pointer rounded-lg px-1.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:text-slate-900 aria-pressed:bg-white aria-pressed:text-slate-900 aria-pressed:shadow-xs dark:text-slate-400 dark:hover:text-white dark:aria-pressed:bg-indigo-500 dark:aria-pressed:text-white"
                         >
                           {mode.short}
+                          {mode.value === 'smart' && <span className="block text-[10px] leading-tight text-indigo-600 dark:text-indigo-200">FlClash · Concord</span>}
                         </button>
                       ))}
                     </div>
 
+                    {region.mode === 'smart' && (
+                      <p className="rounded-lg bg-indigo-50 px-3 py-2 text-xs leading-relaxed text-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-200">
+                        <strong>FlClash 智能选择（Concord Smart）</strong> 综合测速与实际连接表现选点，按站点记忆 TCP 出口。普通 Mihomo 请选「自动测速」。
+                      </p>
+                    )}
                     {usesSpeedtest && resolved && (
                       <SourceScope
                         resolved={resolved}
@@ -933,14 +941,15 @@ export function Module3Groups({
                                     className="mt-1 block w-full min-w-0 rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-900"
                                   />
                                 </label>
-                                {region.mode === 'url-test' && (
+                                {usesTolerance && (
                                   <label className="min-w-0 text-[11px] text-slate-600 dark:text-slate-300">
                                     容差 (ms)
                                     <input
                                       type="number"
                                       min={0}
+                                      max={65535}
                                       value={region.tolerance}
-                                      onChange={(event) => onUpdateRegion(region.id, { tolerance: Number(event.target.value) || 0 })}
+                                      onChange={(event) => onUpdateRegion(region.id, { tolerance: Math.min(65535, Math.max(0, Math.round(Number(event.target.value) || 0))) })}
                                       className="mt-1 block w-full min-w-0 rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-900"
                                     />
                                   </label>

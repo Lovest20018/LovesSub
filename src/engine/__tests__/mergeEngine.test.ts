@@ -640,7 +640,7 @@ describe('region source scope', () => {
     return { result, region, child, groups };
   }
 
-  it.each(['url-test', 'fallback'] as const)('limits %s checks to the first matching source by default', (mode) => {
+  it.each(['url-test', 'smart', 'fallback'] as const)('limits %s checks to the first matching source by default', (mode) => {
     const { region, groups, result } = scoped({ mode });
     expect(result.resolvedRegions[0].primarySourceId).toBe('sub_a');
     expect(groups.filter(g => g.name.startsWith(hk))).toHaveLength(1);
@@ -648,7 +648,42 @@ describe('region source scope', () => {
     expect(groups).toContainEqual({ name: '🛟 手动备用', type: 'select', proxies: b });
     expect(result.mainGroupProxies.at(-1)).toBe('🛟 手动备用');
     expect(result.mainGroupProxies[0]).toBe(hk);
-    expect(region.tolerance).toBe(mode === 'url-test' ? 50 : undefined);
+    expect(region.tolerance).toBe(mode === 'fallback' ? undefined : 50);
+    expect(result.smartGroupCount).toBe(mode === 'smart' ? 1 : 0);
+    if (mode !== 'smart') expect(region).not.toHaveProperty('max-failed-times');
+  });
+
+  it('keeps Concord Smart scoped to the pinned source and preserves probe parameters', () => {
+    const { region, groups, result } = scoped({
+      mode: 'smart', primarySourceId: 'sub_b', interval: 420, tolerance: 20, lazy: false,
+      testUrl: 'https://example.org/check', excludedNodeIds: ['sub_b::3'],
+    });
+    expect(region).toEqual({
+      name: hk, type: 'smart', proxies: [b[0]], url: 'https://example.org/check',
+      interval: 420, tolerance: 20, lazy: false, 'max-failed-times': 5,
+    });
+    expect(groups).toContainEqual({ name: '🛟 手动备用', type: 'select', proxies: a });
+    expect(result.yamlText).not.toMatch(/lightgbm|collectdata|sample-rate/i);
+  });
+
+  it('only flags Smart when a visible or hidden Smart group is emitted', () => {
+    const { child, region, result } = scoped({ mode: 'smart', autoBackup: true });
+    expect(child).toMatchObject({ name: hk + ' · 主力智能', type: 'smart', proxies: a, hidden: true });
+    expect(region).toMatchObject({ type: 'fallback', proxies: [child!.name, ...a, ...b] });
+    expect(region).not.toHaveProperty('max-failed-times');
+    expect(result.smartGroupCount).toBe(1);
+    expect(scoped({ mode: 'smart', primarySourceId: 'removed' }).result.smartGroupCount).toBe(0);
+    expect(scoped({ mode: 'smart', primarySourceId: null }).region.proxies).toEqual([...a, ...b]);
+  });
+
+  it('updates references with the optional Smart suffix and prunes empty Smart groups', () => {
+    const { result } = buildDemoMerged({ mutatePrefs: ({ regions }) => {
+      Object.assign(regions[0], { mode: 'smart', autoSuffix: true });
+      Object.assign(regions[1], { mode: 'smart', matchMode: 'manual', manualNodeIds: [] });
+    } });
+    expect(result.smartGroupCount).toBe(1);
+    expect(result.mainGroupProxies[0]).toBe(hk + '智能');
+    expect(result.mainGroupProxies).not.toContain('🇺🇸 美国');
   });
 
   it('pins by id for renamed nodes, respecting manual picks and disabled nodes', () => {

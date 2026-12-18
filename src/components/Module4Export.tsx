@@ -150,6 +150,7 @@ export function Module4Export({
   const prefFileRef = useRef<HTMLInputElement | null>(null);
 
   const effectiveMirror = getEffectiveMirrorPrefix(settings);
+  const filename = mergeResult.smartGroupCount ? 'flclash_smart.yaml' : MERGED_YAML_FILENAME;
   const exportAudit = useMemo(() => getExportAudit(mergeResult.configObject), [mergeResult.configObject]);
   const sections = useMemo(
     () => splitYamlIntoSections(mergeResult.yamlText),
@@ -189,12 +190,12 @@ export function Module4Export({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = MERGED_YAML_FILENAME;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    onNotify('success', `已导出 ${MERGED_YAML_FILENAME}`);
+    onNotify('success', `已导出 ${filename}`);
   };
 
   const handleCopy = async () => {
@@ -283,11 +284,16 @@ export function Module4Export({
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-indigo-500/25 transition-colors cursor-pointer"
             >
               <Download className="h-4 w-4" />
-              <span>下载 {MERGED_YAML_FILENAME}</span>
+              <span>下载 {filename}</span>
             </button>
           </div>
         </div>
 
+        {mergeResult.smartGroupCount > 0 && (
+          <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+            <strong>FlClash · Concord</strong>　此配置含 {mergeResult.smartGroupCount} 个 Smart 组。普通 Mihomo 不支持此模式，请将「智能选择」改为「自动测速」后再导出。
+          </p>
+        )}
         <ul className="flex flex-wrap items-start gap-1.5" aria-label="导出合规自检">
           {exportAudit.map(({ passed, label }) => (
             <li key={label} className={'inline-flex max-w-full items-center gap-1 rounded-lg px-2 py-1 text-[11px] ' + (
