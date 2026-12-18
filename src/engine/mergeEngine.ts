@@ -28,7 +28,7 @@ import type {
 } from '../types';
 import { isDomainName, normalizeDomain, parseEncryptedDnsUrl } from './domain';
 import { getRegionGroupName, getSourceGroupName } from './nodePool';
-import { compileFlexibleRegex } from './regex';
+import { compileRegionMatcher } from './regex';
 import { analyzePrependRules, normalizeGroupExtraRule, validateMrsProvider } from './routingRules';
 
 export { normalizeGroupExtraRule } from './routingRules';
@@ -87,23 +87,16 @@ export function getEffectiveMirrorPrefix(settings: ExportSettings): string {
   return RULE_MIRROR_URLS[settings.mirrorPreset];
 }
 
-export function getDefaultMainGroupCandidates(
-  regions: RegionConfig[],
-  sources: SourceConfig[]
-): CandidateRef[] {
-  return [
-    ...regions.map((r) => `region:${r.id}`),
-    ...sources.map((s) => `source:${s.id}`),
-    'builtin:all',
-    'builtin:direct',
-  ];
+export function getDefaultMainGroupCandidates(regions: RegionConfig[]): CandidateRef[] {
+  return regions.map((region) => `region:${region.id}`);
 }
 
-const LEADING_ROUTING_IDS = ['gemini', 'youtube'] as const;
+const LEADING_ROUTING_IDS = ['gemini', 'ai', 'youtube'] as const;
 const TRAILING_ROUTING_IDS = ['google', 'disney', 'telegram', 'microsoft'] as const;
 const BUILTIN_ROUTING_IDS = new Set<string>([...LEADING_ROUTING_IDS, ...TRAILING_ROUTING_IDS]);
 
 const BUILTIN_ROUTING_PROVIDERS: Record<BuiltinRoutingGroupId, RoutingMrsProviderSpec[]> = {
+  ai: [{ key: 'ai', behavior: 'domain', relativePath: 'geosite/category-ai-!cn.mrs' }],
   gemini: [{ key: 'gemini', behavior: 'domain', relativePath: 'geosite/google-gemini.mrs' }],
   youtube: [{ key: 'youtube', behavior: 'domain', relativePath: 'geosite/youtube.mrs' }],
   google: [
@@ -176,16 +169,11 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
     let regexError: string | null = null;
 
     if (region.matchMode === 'regex') {
-      const compiled = compileFlexibleRegex(region.regex);
+      const compiled = compileRegionMatcher(region);
       regexError = compiled.error;
-      if (compiled.regex) {
-        const re = compiled.regex;
-        regexMatchedNodes = enabledNodes.filter(
-          (n) => re.test(n.finalName) || re.test(n.rawName)
-        );
-        const excludedSet = new Set(region.excludedNodeIds);
-        matchedNodes = regexMatchedNodes.filter((n) => !excludedSet.has(n.id));
-      }
+      regexMatchedNodes = enabledNodes.filter((n) => compiled.matches(n.finalName, n.rawName));
+      const excludedSet = new Set(region.excludedNodeIds);
+      matchedNodes = regexMatchedNodes.filter((n) => !excludedSet.has(n.id));
     } else {
       const manualSet = new Set(region.manualNodeIds);
       matchedNodes = enabledNodes.filter((n) => manualSet.has(n.id));
@@ -353,9 +341,9 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
     };
   };
 
-  // 4. Resolve Main Entry Group "🚀 节点选择"
+  // 4. Resolve main entry group
   const effectiveMainRefs =
-    mainGroupCandidates ?? getDefaultMainGroupCandidates(regions, sources);
+    mainGroupCandidates ?? getDefaultMainGroupCandidates(regions);
   const mainGroupProxies: string[] = [];
   const mainSeen = new Set<string>();
   for (const ref of effectiveMainRefs) {
@@ -379,10 +367,11 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
     });
   const customGroups = [...routingGroupMap.values()].filter((group) => !BUILTIN_ROUTING_IDS.has(group.id));
   const orderedRoutingGroups = [
+    ...customGroups.filter((group) => group.placement === 'before-ai'),
     ...getBuiltinGroups(LEADING_ROUTING_IDS),
     ...customGroups.filter((group) => group.placement === 'before-google'),
     ...getBuiltinGroups(TRAILING_ROUTING_IDS),
-    ...customGroups.filter((group) => group.placement !== 'before-google'),
+    ...customGroups.filter((group) => group.placement !== 'before-google' && group.placement !== 'before-ai'),
   ];
   const usedGroupNames = new Set([
     MAIN_GROUP_NAME, ALL_NODES_GROUP_NAME, 'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE', 'GLOBAL',
@@ -434,16 +423,6 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
     proxies: mainGroupProxies,
   });
 
-  // Enabled foreign routing groups
-  for (const rg of resolvedRoutingGroups) {
-    if (!rg.enabled) continue;
-    proxyGroups.push({
-      name: rg.name,
-      type: 'select',
-      proxies: rg.emittedProxies,
-    });
-  }
-
   // Emitted region groups (explicit proxies list, auto-pruned if empty)
   for (const reg of resolvedRegions) {
     if (!reg.emitted) continue;
@@ -467,6 +446,16 @@ export function buildMergedConfig(input: MergeEngineInput): MergeResult {
       groupObj.lazy = Boolean(reg.config.lazy);
     }
     proxyGroups.push(groupObj);
+  }
+
+  // Enabled foreign routing groups
+  for (const rg of resolvedRoutingGroups) {
+    if (!rg.enabled) continue;
+    proxyGroups.push({
+      name: rg.name,
+      type: 'select',
+      proxies: rg.emittedProxies,
+    });
   }
 
   // Emitted source groups (explicit proxies list, auto-pruned if empty)

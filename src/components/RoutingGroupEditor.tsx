@@ -3,6 +3,7 @@ import { isValidRoutingGroupName, parseMrsProviderLines } from '../engine/routin
 import type { CustomRoutingPlacement, RoutingGroupConfig } from '../types';
 
 export const ROUTING_PLACEMENT_LABELS: Record<CustomRoutingPlacement, string> = {
+  'before-ai': 'AI 与 Gemini 之前',
   'before-google': 'YouTube 之后、Google 之前',
   'after-microsoft': 'Microsoft 之后、国内直连之前',
 };
@@ -62,6 +63,7 @@ export function RoutingGroupEditor({ group, onSave, onCancel }: RoutingGroupEdit
             className={fieldClass}
           >
             <option value="after-microsoft">{ROUTING_PLACEMENT_LABELS['after-microsoft']}</option>
+            <option value="before-ai">{ROUTING_PLACEMENT_LABELS['before-ai']}</option>
             <option value="before-google">{ROUTING_PLACEMENT_LABELS['before-google']}</option>
           </select>
         </label>

@@ -1,6 +1,22 @@
+import type { RegionConfig } from '../types';
+
 export interface CompiledRegexResult {
   regex: RegExp | null;
   error: string | null;
+}
+
+export function compileRegionMatcher(region: RegionConfig) {
+  const include = compileFlexibleRegex(region.regex);
+  const exclude = compileFlexibleRegex(region.excludeRegex ?? '');
+  const error = include.error ?? (exclude.error && '排除正则：' + exclude.error);
+  return {
+    error,
+    matches(finalName: string, rawName: string) {
+      if (error || !include.regex) return false;
+      if (exclude.regex?.test(finalName) || exclude.regex?.test(rawName)) return false;
+      return include.regex.test(finalName) || include.regex.test(rawName);
+    },
+  };
 }
 
 /**

@@ -262,6 +262,7 @@ describe('mergeEngine: node prefixing, deduplication, and manual exclusion', () 
 
   it('respects manual node exclusion in proxies, groups, and DNS isolation', () => {
     const { result } = buildDemoMerged({
+      mutatePrefs: (prefs) => { prefs.sources[0].generateGroup = true; },
       overrides: {
         'selfhost::0': { enabled: false }, // disable SelfHost US LAX Pro
       },
@@ -287,6 +288,62 @@ describe('mergeEngine: node prefixing, deduplication, and manual exclusion', () 
   });
 });
 
+describe('portable default groups', () => {
+  it('exports ten select groups in order, including Other in Telegram', () => {
+    const { result } = buildDemoMerged();
+    const groups = result.configObject['proxy-groups'] as Array<{ name: string; type: string; proxies: string[] }>;
+    const regions = ['🇭🇰 香港', '🇺🇸 美国', '🇯🇵 日本', '🇸🇬 新加坡', '🌍 其他'];
+    expect(groups.map((group) => group.name)).toEqual([
+      '🚀默认代理', ...regions, '🤖AI', '▶️Youtube', '🔍Google', '✈️Telegram',
+    ]);
+    expect(groups.every((group) => group.type === 'select')).toBe(true);
+    expect(groups[0].proxies).toEqual(regions);
+    expect(groups[6].proxies).toEqual(['🇺🇸 美国', '🇯🇵 日本', '🇸🇬 新加坡', '🇭🇰 香港', '🌍 其他']);
+    for (const group of groups.slice(7)) {
+      expect(group.proxies).toEqual(['🚀默认代理', ...regions]);
+    }
+    expect(result.configObject['rule-providers']).toMatchObject({
+      ai: { url: RULE_MIRROR_URLS.github + '/geosite/category-ai-!cn.mrs' },
+    });
+    expect(result.configObject.rules).toContain('RULE-SET,ai,🤖AI');
+    expect((result.configObject.rules as string[]).at(-1)).toBe('MATCH,🚀默认代理');
+  });
+
+  it('uses the same include and exclude patterns for node tags and emitted members', () => {
+    const prefs = createDefaultPreferences();
+    const cases: [string, string[]][] = [
+      ['Hong_Kong', ['hk']], ['hk02', ['hk']], ['美國', ['us']], ['USA-3', ['us']],
+      ['LAX', ['us']], ['LAX01', ['us']], ['洛杉矶-lax-02', ['us']], ['Relax', ['other']],
+      ['United-States', ['us']], ['JP01', ['jp']], ['🇸🇬', ['sg']], ['Taiwan', ['other']],
+      ['Australia', ['other']], ['Premium UK', []], ['Premium 香港', ['hk']],
+      ['smartspeedtest@hide', []], ['JP 剩余流量', []], ['US Traffic_Reset', []],
+      ['SG 2.5 GiB | 100 GB', []], ['HK Expire-Date', []], ['有效期', []],
+    ];
+    const parsedBySource = {
+      selfhost: parseSourceYaml('selfhost', yaml.dump(cases.map(([name]) => ({
+        name, type: 'trojan', server: 'edge.example', port: 443,
+      })))),
+    };
+    const poolNodes = buildNodePool({ ...prefs, parsedBySource, nodeOverrides: {} });
+    const result = buildMergedConfig({ ...prefs, parsedBySource, poolNodes });
+    expect(poolNodes.map((node) => node.matchedRegionIds)).toEqual(cases.map(([, ids]) => ids));
+    for (const region of result.resolvedRegions) {
+      expect(region.regexError).toBeNull();
+      expect(region.matchedNodes).toEqual(poolNodes.filter((node) => node.matchedRegionIds.includes(region.config.id)));
+    }
+  });
+
+  it('gives optional service-specific rules priority over the broad AI rule', () => {
+    const { result } = buildDemoMerged({
+      mutatePrefs: (prefs) => prefs.routingGroups.push(...ROUTING_GROUP_QUICK_TEMPLATES.slice(0, 2)),
+    });
+    const rules = result.configObject.rules as string[];
+    expect(rules.slice(2, 6)).toEqual([
+      'RULE-SET,openai,🤖 OpenAI', 'RULE-SET,anthropic,🧠 Claude', 'RULE-SET,ai,🤖AI', 'RULE-SET,youtube,▶️Youtube',
+    ]);
+  });
+});
+
 describe('mergeEngine: custom routing groups, provider keys and rule previews', () => {
   const openAi = ROUTING_GROUP_QUICK_TEMPLATES.find((group) => group.id === 'openai')!;
   const claude = ROUTING_GROUP_QUICK_TEMPLATES.find((group) => group.id === 'claude')!;
@@ -304,7 +361,7 @@ describe('mergeEngine: custom routing groups, provider keys and rule previews', 
       ['apple', ['geosite/apple.mrs']],
       ['steam', ['geosite/steam.mrs']],
     ]);
-    const aiCandidates = ['source:selfhost', 'region:us', 'region:jp', 'region:sg', 'region:tw', 'builtin:main'];
+    const aiCandidates = ['region:us', 'region:jp', 'region:sg', 'region:hk', 'region:other'];
     expect(openAi.candidates).toEqual(aiCandidates);
     expect(claude.candidates).toEqual(aiCandidates);
     expect(ROUTING_GROUP_QUICK_TEMPLATES.find((group) => group.id === 'apple')?.candidates.slice(0, 2))
@@ -337,7 +394,10 @@ describe('mergeEngine: custom routing groups, provider keys and rule previews', 
       ].join('\n'),
     };
     const { result } = buildDemoMerged({
-      mutatePrefs: (prefs) => prefs.routingGroups.push(afterMicrosoft, beforeGoogle),
+      mutatePrefs: (prefs) => {
+        prefs.routingGroups.find((group) => group.id === 'microsoft')!.enabled = true;
+        prefs.routingGroups.push(afterMicrosoft, beforeGoogle);
+      },
     });
     const groups = result.configObject['proxy-groups'] as Array<{ name: string; proxies: string[] }>;
     const providers = result.configObject['rule-providers'];
@@ -349,7 +409,7 @@ describe('mergeEngine: custom routing groups, provider keys and rule previews', 
       expect.objectContaining({ name: openAi.name, type: 'select', proxies: after.emittedProxies }),
       expect.objectContaining({ name: claude.name, type: 'select', proxies: before.emittedProxies }),
     ]));
-    expect(after.emittedProxies[0]).toBe('💎 自建节点');
+    expect(after.emittedProxies[0]).toBe('🇺🇸 美国');
     expect(providers).toMatchObject({
       openai: { format: 'mrs', behavior: 'domain', url: RULE_MIRROR_URLS.github + '/geosite/openai.mrs' },
       anthropic: { format: 'mrs', behavior: 'domain', path: './ruleset/anthropic.mrs' },
@@ -370,8 +430,8 @@ describe('mergeEngine: custom routing groups, provider keys and rule previews', 
     ]);
     expect(after.emittedRules).toEqual(['DOMAIN-SUFFIX,chat.example,🤖 OpenAI', 'RULE-SET,openai,🤖 OpenAI']);
 
-    const youtube = rules.indexOf('RULE-SET,youtube,📺 YouTube');
-    const google = rules.indexOf('RULE-SET,google_domain,🔍 Google');
+    const youtube = rules.indexOf('RULE-SET,youtube,▶️Youtube');
+    const google = rules.indexOf('RULE-SET,google_domain,🔍Google');
     const microsoft = rules.indexOf('RULE-SET,microsoft,🪟 Microsoft');
     const cn = rules.indexOf('RULE-SET,cn_domain,DIRECT');
     expect(rules.slice(youtube + 1, google)).toEqual(before.emittedRules);
@@ -417,6 +477,7 @@ describe('mergeEngine: custom routing groups, provider keys and rule previews', 
   it('appends each built-in group’s extra rules immediately after its own rules', () => {
     const { result } = buildDemoMerged({
       mutatePrefs: (prefs) => prefs.routingGroups.forEach((group) => {
+        group.enabled = true;
         group.extraRules = 'DOMAIN-SUFFIX,' + group.id + '.example';
       }),
     });
@@ -426,7 +487,7 @@ describe('mergeEngine: custom routing groups, provider keys and rule previews', 
     expect(gemini.emittedRules).toHaveLength(7);
     expect(gemini.emittedRules.slice(-2)).toEqual(['RULE-SET,gemini,✨ Gemini', lastGemini]);
     expect(rules.indexOf(lastGemini)).toBe(rules.indexOf('RULE-SET,gemini,✨ Gemini') + 1);
-    expect(rules.indexOf(lastGemini)).toBeLessThan(rules.indexOf('RULE-SET,google_domain,🔍 Google'));
+    expect(rules.indexOf(lastGemini)).toBeLessThan(rules.indexOf('RULE-SET,google_domain,🔍Google'));
     for (const group of result.resolvedRoutingGroups) {
       expect(group.emittedRules.at(-1)).toBe(['DOMAIN-SUFFIX', group.id + '.example', group.name].join(','));
     }
@@ -462,9 +523,8 @@ describe('mergeEngine: region auto/manual switching & empty group auto-pruning',
   it('keeps default region names clean without "自动" suffix and supports optional autoSuffix sync', () => {
     const { result } = buildDemoMerged({
       mutatePrefs: (prefs) => {
-        // Default HK (autoSuffix=false) switched to select keeps clean name "🇭🇰 香港"
-        const hk = prefs.regions.find((r) => r.id === 'hk')!;
-        hk.mode = 'select';
+        prefs.regions.find((r) => r.id === 'us')!.mode = 'url-test';
+        prefs.routingGroups.find((g) => g.id === 'disney')!.enabled = true;
 
         // Opt-in autoSuffix=true on JP switched to fallback appends "故障转移"
         const jp = prefs.regions.find((r) => r.id === 'jp')!;
@@ -477,7 +537,7 @@ describe('mergeEngine: region auto/manual switching & empty group auto-pruning',
 
     const groups = result.configObject['proxy-groups'] as Array<Record<string, unknown>>;
 
-    // HK stays "🇭🇰 香港" without suffix even after switching to select, with no speedtest fields
+    // HK stays "🇭🇰 香港" without suffix in select mode, with no speedtest fields
     const hkGroup = groups.find((g) => g.name === '🇭🇰 香港');
     expect(hkGroup).toBeDefined();
     expect(hkGroup?.type).toBe('select');
@@ -486,7 +546,7 @@ describe('mergeEngine: region auto/manual switching & empty group auto-pruning',
     expect(hkGroup?.tolerance).toBeUndefined();
     expect(groups.some((g) => g.name === '🇭🇰 香港自动')).toBe(false);
 
-    // US default url-test ALSO has no "自动" suffix
+    // US switched to url-test ALSO has no "自动" suffix
     const usGroup = groups.find((g) => g.name === '🇺🇸 美国');
     expect(usGroup).toBeDefined();
     expect(usGroup?.type).toBe('url-test');
@@ -509,10 +569,9 @@ describe('mergeEngine: region auto/manual switching & empty group auto-pruning',
     const disneyGroup = groups.find((g) => g.name === '🏰 DisneyPlus');
     expect((disneyGroup?.proxies as string[])[0]).toBe('🇭🇰 香港');
 
-    // Gemini default does NOT contain HK
-    const geminiGroup = groups.find((g) => g.name === '✨ Gemini');
-    expect(geminiGroup?.proxies).not.toContain('🇭🇰 香港');
-    expect((geminiGroup?.proxies as string[])[0]).toBe('💎 自建节点');
+    const aiGroup = groups.find((g) => g.name === '🤖AI');
+    expect(aiGroup?.proxies).toContain('🇯🇵 日本故障转移');
+    expect((aiGroup?.proxies as string[])[0]).toBe('🇺🇸 美国');
   });
 
   it('auto-prunes empty region and source groups and strips all dangling references', () => {
@@ -524,6 +583,8 @@ describe('mergeEngine: region auto/manual switching & empty group auto-pruning',
         'selfhost::1': { enabled: false },
       },
       mutatePrefs: (prefs) => {
+        prefs.sources[0].generateGroup = true;
+        prefs.regions.push({ ...prefs.regions[0], id: 'tw', baseName: '🇹🇼 台湾', regex: 'Taiwan' });
         // Add an extra region that matches 0 nodes
         prefs.regions.push({
           id: 'de',
@@ -587,6 +648,8 @@ describe('mergeEngine: FlClash/Mihomo spec compliance & js-yaml serialization', 
         prefs.settings.allowLan = true;
         prefs.settings.dnsIpv6 = true;
         prefs.customRulesText = '# custom comment\nDOMAIN-SUFFIX,corp.example,DIRECT\n';
+        prefs.routingGroups.find((g) => g.id === 'gemini')!.enabled = true;
+        prefs.routingGroups.find((g) => g.id === 'microsoft')!.enabled = true;
         // Disable DisneyPlus to verify both group, provider, and rule are omitted
         const disney = prefs.routingGroups.find((g) => g.id === 'disney')!;
         disney.enabled = false;
@@ -617,10 +680,10 @@ describe('mergeEngine: FlClash/Mihomo spec compliance & js-yaml serialization', 
     const idxPrivate = rules.indexOf('RULE-SET,private_domain,DIRECT');
     const idxGeminiApp = rules.indexOf('DOMAIN,robinfrontend-pa.googleapis.com,✨ Gemini');
     const idxGeminiSet = rules.indexOf('RULE-SET,gemini,✨ Gemini');
-    const idxYoutube = rules.indexOf('RULE-SET,youtube,📺 YouTube');
-    const idxGoogleDomain = rules.indexOf('RULE-SET,google_domain,🔍 Google');
-    const idxGoogleIp = rules.indexOf('RULE-SET,google_ip,🔍 Google,no-resolve');
-    const idxTelegramIp = rules.indexOf('RULE-SET,telegram_ip,📲 Telegram,no-resolve');
+    const idxYoutube = rules.indexOf('RULE-SET,youtube,▶️Youtube');
+    const idxGoogleDomain = rules.indexOf('RULE-SET,google_domain,🔍Google');
+    const idxGoogleIp = rules.indexOf('RULE-SET,google_ip,🔍Google,no-resolve');
+    const idxTelegramIp = rules.indexOf('RULE-SET,telegram_ip,✈️Telegram,no-resolve');
     const idxMicrosoft = rules.indexOf('RULE-SET,microsoft,🪟 Microsoft');
     const idxCnIp = rules.indexOf('RULE-SET,cn_ip,DIRECT,no-resolve');
     const idxMatch = rules.indexOf(`MATCH,${MAIN_GROUP_NAME}`);
@@ -650,6 +713,7 @@ describe('mergeEngine: FlClash/Mihomo spec compliance & js-yaml serialization', 
 
   it('serializes ultra-long nameserver-policy keys on a single unwrapped line with verbatim Emoji and no refs', () => {
     const prefs = createDefaultPreferences();
+    prefs.settings.includeAllNodesGroup = true;
     // Create an airport config with 15 long domains (> 350 chars combined)
     const longProxies = Array.from({ length: 12 }, (_, idx) => ({
       name: `HK Node ${idx + 1}`,

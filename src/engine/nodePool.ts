@@ -6,7 +6,7 @@ import type {
   SourceConfig,
 } from '../types';
 import { isDomainName } from './domain';
-import { compileFlexibleRegex } from './regex';
+import { compileFlexibleRegex, compileRegionMatcher } from './regex';
 
 /**
  * Prepends source prefix to a name without stacking duplicate prefixes.
@@ -63,7 +63,7 @@ export function buildNodePool(params: {
 
   const compiledRegions = regions.map((region) => ({
     region,
-    compiled: region.matchMode === 'regex' ? compileFlexibleRegex(region.regex).regex : null,
+    compiled: region.matchMode === 'regex' ? compileRegionMatcher(region) : null,
     excludedSet: new Set(region.excludedNodeIds),
     manualSet: new Set(region.manualNodeIds),
   }));
@@ -113,7 +113,7 @@ export function buildNodePool(params: {
         } else if (item.compiled) {
           if (
             !item.excludedSet.has(id) &&
-            (item.compiled.test(finalName) || item.compiled.test(rawName))
+            item.compiled.matches(finalName, rawName)
           ) {
             matchedRegionIds.push(item.region.id);
           }

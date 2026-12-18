@@ -389,7 +389,7 @@ export function Module4Export({
                 />
               )}
               <p className="font-mono text-[10px] text-slate-400 truncate" title={effectiveMirror}>
-                示例：{effectiveMirror}/geosite/google-gemini.mrs
+                示例：{effectiveMirror}/geosite/category-ai-!cn.mrs
               </p>
             </div>
 
@@ -771,7 +771,7 @@ export function Module4Export({
                       jumpToMatch(e.shiftKey ? -1 : 1);
                     }
                   }}
-                  placeholder="在生成的 YAML 中搜索（如 nameserver-policy、Gemini、fake-ip-filter）..."
+                  placeholder="在生成的 YAML 中搜索（如 nameserver-policy、默认代理、fake-ip-filter）..."
                   className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 pl-8 pr-3 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
                 />
               </div>

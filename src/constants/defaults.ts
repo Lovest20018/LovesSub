@@ -10,14 +10,14 @@ import type {
 } from '../types';
 
 export const PREFERENCES_STORAGE_KEY = 'flclash_merger_prefs_v1';
-export const PREFERENCES_VERSION = 3;
+export const PREFERENCES_VERSION = 4;
 
 export const APP_TITLE = 'LovestSUB · Mihomo 多源订阅融合器';
 export const APP_SUBTITLE = '通用 FlClash · Clash Verge · Mihomo Party · Clash Mi · OpenClash · 纯浏览器本地处理';
 export const MERGED_YAML_FILENAME = 'mihomo_merged.yaml';
 export const PREFERENCES_FILENAME = 'mihomo_merger_preferences.json';
 
-export const MAIN_GROUP_NAME = '🚀 节点选择';
+export const MAIN_GROUP_NAME = '🚀默认代理';
 export const ALL_NODES_GROUP_NAME = '🌍 全部节点';
 
 export const LEGACY_EXCLUDE_INFO_REGEX =
@@ -135,7 +135,7 @@ export const DEFAULT_SOURCES: SourceConfig[] = [
     name: '自建节点',
     prefix: '💎 ',
     extractDnsAndHosts: false,
-    generateGroup: true,
+    generateGroup: false,
     color: 'cyan',
   },
   {
@@ -143,7 +143,7 @@ export const DEFAULT_SOURCES: SourceConfig[] = [
     name: '订阅来源 A',
     prefix: '✈️ ',
     extractDnsAndHosts: true,
-    generateGroup: true,
+    generateGroup: false,
     color: 'amber',
   },
   {
@@ -151,93 +151,46 @@ export const DEFAULT_SOURCES: SourceConfig[] = [
     name: '订阅来源 B',
     prefix: '🌐 ',
     extractDnsAndHosts: true,
-    generateGroup: true,
+    generateGroup: false,
     color: 'violet',
   },
 ];
 
+const HK_PATTERN = '香港|🇭🇰|hong[ _-]*kong|(?:^|[^a-z])hk(?:[^a-z]|$)';
+const US_PATTERN = '美国|美國|🇺🇸|united[ _-]*states|(?:^|[^a-z])(?:usa?|LAX)(?:[^a-z]|$)';
+const JP_PATTERN = '日本|🇯🇵|japan|(?:^|[^a-z])jp(?:[^a-z]|$)';
+const SG_PATTERN = '新加坡|🇸🇬|singapore|(?:^|[^a-z])sg(?:[^a-z]|$)';
+const REGION_EXCLUSIONS =
+  'traffic[ _-]*reset|expire[ _-]*date|剩余流量|流量重置|套餐到期|到期时间|有效期|' +
+  '[0-9]+(?:\\.[0-9]+)?\\s*(?:[kmgt](?:i?b)?|bytes?)\\s*\\||^smartspeedtest@hide$';
+
+function defaultRegion(id: string, baseName: string, regex: string, exclude = REGION_EXCLUSIONS): RegionConfig {
+  return {
+    id,
+    baseName,
+    customName: '',
+    autoSuffix: false,
+    enabled: true,
+    mode: 'select',
+    testUrl: DEFAULT_TEST_URL,
+    interval: 300,
+    tolerance: 50,
+    lazy: true,
+    matchMode: 'regex',
+    regex,
+    excludeRegex: '(?i)' + exclude,
+    excludedNodeIds: [],
+    manualNodeIds: [],
+  };
+}
+
 export const DEFAULT_REGIONS: RegionConfig[] = [
-  {
-    id: 'hk',
-    baseName: '🇭🇰 香港',
-    customName: '',
-    autoSuffix: false,
-    enabled: true,
-    mode: 'url-test',
-    testUrl: DEFAULT_TEST_URL,
-    interval: 300,
-    tolerance: 50,
-    lazy: true,
-    matchMode: 'regex',
-    regex: '(?i)香港|HK|Hong\\s?Kong|🇭🇰',
-    excludedNodeIds: [],
-    manualNodeIds: [],
-  },
-  {
-    id: 'jp',
-    baseName: '🇯🇵 日本',
-    customName: '',
-    autoSuffix: false,
-    enabled: true,
-    mode: 'url-test',
-    testUrl: DEFAULT_TEST_URL,
-    interval: 300,
-    tolerance: 50,
-    lazy: true,
-    matchMode: 'regex',
-    regex: '(?i)日本|JP|Japan|Tokyo|Osaka|东京|大阪|🇯🇵',
-    excludedNodeIds: [],
-    manualNodeIds: [],
-  },
-  {
-    id: 'sg',
-    baseName: '🇸🇬 狮城',
-    customName: '',
-    autoSuffix: false,
-    enabled: true,
-    mode: 'url-test',
-    testUrl: DEFAULT_TEST_URL,
-    interval: 300,
-    tolerance: 50,
-    lazy: true,
-    matchMode: 'regex',
-    regex: '(?i)狮城|新加坡|SG|Singapore|🇸🇬',
-    excludedNodeIds: [],
-    manualNodeIds: [],
-  },
-  {
-    id: 'tw',
-    baseName: '🇹🇼 台湾',
-    customName: '',
-    autoSuffix: false,
-    enabled: true,
-    mode: 'url-test',
-    testUrl: DEFAULT_TEST_URL,
-    interval: 300,
-    tolerance: 50,
-    lazy: true,
-    matchMode: 'regex',
-    regex: '(?i)台湾|台灣|TW|Taiwan|Taipei|台北|🇹🇼',
-    excludedNodeIds: [],
-    manualNodeIds: [],
-  },
-  {
-    id: 'us',
-    baseName: '🇺🇸 美国',
-    customName: '',
-    autoSuffix: false,
-    enabled: true,
-    mode: 'url-test',
-    testUrl: DEFAULT_TEST_URL,
-    interval: 300,
-    tolerance: 50,
-    lazy: true,
-    matchMode: 'regex',
-    regex:
-      '(?i)美国|美國|US|USA|United\\s?States|America|Los\\s?Angeles|San\\s?Jose|Seattle|New\\s?York|Silicon|洛杉矶|圣何塞|西雅图|纽约|🇺🇸',
-    excludedNodeIds: [],
-    manualNodeIds: [],
-  },
+  defaultRegion('hk', '🇭🇰 香港', '(?i)' + HK_PATTERN),
+  defaultRegion('us', '🇺🇸 美国', '(?i)' + US_PATTERN),
+  defaultRegion('jp', '🇯🇵 日本', '(?i)' + JP_PATTERN),
+  defaultRegion('sg', '🇸🇬 新加坡', '(?i)' + SG_PATTERN),
+  defaultRegion('other', '🌍 其他', '.*',
+    [HK_PATTERN, US_PATTERN, JP_PATTERN, SG_PATTERN, 'premium', REGION_EXCLUSIONS].join('|')),
 ];
 
 export const REGION_QUICK_TEMPLATES: Array<{
@@ -245,6 +198,7 @@ export const REGION_QUICK_TEMPLATES: Array<{
   baseName: string;
   regex: string;
 }> = [
+  { id: 'tw', baseName: '🇹🇼 台湾', regex: '(?i)台湾|台灣|TW|Taiwan|Taipei|台北|🇹🇼' },
   { id: 'uk', baseName: '🇬🇧 英国', regex: '(?i)英国|英國|UK|GB|United\\s?Kingdom|London|伦敦|🇬🇧' },
   { id: 'kr', baseName: '🇰🇷 韩国', regex: '(?i)韩国|韓國|KR|Korea|Seoul|首尔|🇰🇷' },
   { id: 'de', baseName: '🇩🇪 德国', regex: '(?i)德国|德國|DE|Germany|Frankfurt|法兰克福|🇩🇪' },
@@ -253,117 +207,67 @@ export const REGION_QUICK_TEMPLATES: Array<{
   { id: 'nl', baseName: '🇳🇱 荷兰', regex: '(?i)荷兰|荷蘭|NL|Netherlands|Amsterdam|🇳🇱' },
 ];
 
+const REGION_CANDIDATES: CandidateRef[] = DEFAULT_REGIONS.map((region) => 'region:' + region.id);
+const MAIN_FIRST_CANDIDATES: CandidateRef[] = ['builtin:main', ...REGION_CANDIDATES];
+const AI_CANDIDATES: CandidateRef[] = ['region:us', 'region:jp', 'region:sg', 'region:hk', 'region:other'];
+
 export const DEFAULT_ROUTING_GROUPS: Array<RoutingGroupConfig & { id: BuiltinRoutingGroupId }> = [
   {
-    id: 'gemini',
+    id: 'ai',
     builtIn: true,
-    name: '✨ Gemini',
-    description: 'Google Gemini 与 AI Studio 专用分流（默认避开香港，置于 Google 规则之前）',
+    name: '🤖AI',
+    description: '海外 AI 服务，优先使用美国节点',
     enabled: true,
-    candidates: [
-      'source:selfhost',
-      'region:us',
-      'region:jp',
-      'region:sg',
-      'region:tw',
-      'builtin:main',
-      'source:sub_a',
-      'source:sub_b',
-    ],
+    candidates: AI_CANDIDATES,
   },
   {
     id: 'youtube',
     builtIn: true,
-    name: '📺 YouTube',
+    name: '▶️Youtube',
     description: 'YouTube 视频流媒体分流（置于 Google 规则之前）',
     enabled: true,
-    candidates: [
-      'builtin:main',
-      'region:hk',
-      'region:jp',
-      'region:sg',
-      'region:tw',
-      'region:us',
-      'source:selfhost',
-      'source:sub_a',
-      'source:sub_b',
-    ],
+    candidates: MAIN_FIRST_CANDIDATES,
   },
   {
     id: 'google',
     builtIn: true,
-    name: '🔍 Google',
+    name: '🔍Google',
     description: 'Google 搜索与基础服务域名/IP 分流',
     enabled: true,
-    candidates: [
-      'builtin:main',
-      'region:hk',
-      'region:jp',
-      'region:sg',
-      'region:tw',
-      'region:us',
-      'source:selfhost',
-      'source:sub_a',
-      'source:sub_b',
-    ],
+    candidates: MAIN_FIRST_CANDIDATES,
+  },
+  {
+    id: 'telegram',
+    builtIn: true,
+    name: '✈️Telegram',
+    description: 'Telegram 消息与 DC 节点域名/IP 分流',
+    enabled: true,
+    candidates: MAIN_FIRST_CANDIDATES,
+  },
+  {
+    id: 'gemini',
+    builtIn: true,
+    name: '✨ Gemini',
+    description: 'Google Gemini 与 AI Studio 专用分流（优先于 AI）',
+    enabled: false,
+    candidates: AI_CANDIDATES,
   },
   {
     id: 'disney',
     builtIn: true,
     name: '🏰 DisneyPlus',
     description: 'Disney+ 流媒体解锁分流',
-    enabled: true,
-    candidates: [
-      'region:hk',
-      'region:tw',
-      'region:sg',
-      'region:jp',
-      'region:us',
-      'source:selfhost',
-      'builtin:main',
-    ],
-  },
-  {
-    id: 'telegram',
-    builtIn: true,
-    name: '📲 Telegram',
-    description: 'Telegram 消息与 DC 节点域名/IP 分流',
-    enabled: true,
-    candidates: [
-      'region:sg',
-      'region:hk',
-      'region:jp',
-      'region:tw',
-      'region:us',
-      'source:selfhost',
-      'builtin:main',
-    ],
+    enabled: false,
+    candidates: [...REGION_CANDIDATES, 'builtin:main'],
   },
   {
     id: 'microsoft',
     builtIn: true,
     name: '🪟 Microsoft',
     description: 'Microsoft / OneDrive / GitHub / Copilot 等服务分流',
-    enabled: true,
-    candidates: [
-      'builtin:main',
-      'builtin:direct',
-      'region:hk',
-      'region:jp',
-      'region:sg',
-      'region:tw',
-      'region:us',
-      'source:selfhost',
-      'source:sub_a',
-      'source:sub_b',
-    ],
+    enabled: false,
+    candidates: ['builtin:main', 'builtin:direct', ...REGION_CANDIDATES],
   },
-];
-
-const REGION_CANDIDATES: CandidateRef[] = ['region:hk', 'region:jp', 'region:sg', 'region:tw', 'region:us'];
-const MAIN_FIRST_CANDIDATES: CandidateRef[] = ['builtin:main', ...REGION_CANDIDATES];
-const AI_CANDIDATES: CandidateRef[] = [
-  'source:selfhost', 'region:us', 'region:jp', 'region:sg', 'region:tw', 'builtin:main',
 ];
 
 export const ROUTING_GROUP_QUICK_TEMPLATES: RoutingGroupConfig[] = [
@@ -372,7 +276,7 @@ export const ROUTING_GROUP_QUICK_TEMPLATES: RoutingGroupConfig[] = [
     name: '🤖 OpenAI',
     description: 'OpenAI 与 ChatGPT',
     enabled: true,
-    placement: 'before-google',
+    placement: 'before-ai',
     mrsProviders: [{ key: 'openai', behavior: 'domain', relativePath: 'geosite/openai.mrs' }],
     candidates: AI_CANDIDATES,
   },
@@ -381,7 +285,7 @@ export const ROUTING_GROUP_QUICK_TEMPLATES: RoutingGroupConfig[] = [
     name: '🧠 Claude',
     description: 'Anthropic 与 Claude',
     enabled: true,
-    placement: 'before-google',
+    placement: 'before-ai',
     mrsProviders: [{ key: 'anthropic', behavior: 'domain', relativePath: 'geosite/anthropic.mrs' }],
     candidates: AI_CANDIDATES,
   },
@@ -394,7 +298,7 @@ export const ROUTING_GROUP_QUICK_TEMPLATES: RoutingGroupConfig[] = [
       { key: 'netflix_domain', behavior: 'domain', relativePath: 'geosite/netflix.mrs' },
       { key: 'netflix_ip', behavior: 'ipcidr', relativePath: 'geoip/netflix.mrs' },
     ],
-    candidates: ['region:sg', 'region:jp', 'region:us', 'region:tw', 'region:hk', 'builtin:main'],
+    candidates: ['region:sg', 'region:jp', 'region:us', 'region:hk', 'region:other', 'builtin:main'],
   },
   {
     id: 'spotify',
@@ -449,7 +353,7 @@ export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   allowLan: false,
   dnsListenPort: 7874,
   enableDefaultDirectRules: true,
-  includeAllNodesGroup: true,
+  includeAllNodesGroup: false,
   uncheckedNodeMode: 'omit',
   autoExcludeInfoOnImport: true,
 };

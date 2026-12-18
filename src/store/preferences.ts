@@ -2,9 +2,10 @@ import {
   createDefaultPreferences,
   DEFAULT_TEST_URL,
   LEGACY_EXCLUDE_INFO_REGEX,
+  MAIN_GROUP_NAME,
   PREFERENCES_VERSION,
 } from '../constants/defaults';
-import { isValidRoutingGroupName, validateMrsProvider } from '../engine/routingRules';
+import { isValidRoutingGroupName, replaceRoutingRuleTarget, validateMrsProvider } from '../engine/routingRules';
 import type {
   AppPreferences,
   CandidateRef,
@@ -86,15 +87,27 @@ export function mergePreferencesSafely(
 ): AppPreferences {
   const incoming = isRecord(value) ? value : {};
   const incomingVersion = typeof incoming.version === 'number' ? incoming.version : 1;
+  const legacyTargets = new Map([
+    ['🚀 节点选择', MAIN_GROUP_NAME],
+    ['📺 YouTube', '▶️Youtube'],
+    ['🔍 Google', '🔍Google'],
+    ['📲 Telegram', '✈️Telegram'],
+  ]);
   const isSafe = (text: string) =>
     !UUID.test(text) && !NODE_REFERENCE.test(text) && !PROXY_URI.test(text) &&
     !YAML_FIELD.test(text) && !URL_CREDENTIALS.test(text) && !containsImportedText(text);
   const safeText = (text: unknown, fallback = '') =>
     typeof text === 'string' && !/[\r\n]/.test(text) && isSafe(text) ? text : fallback;
-  const safeRuleText = (text: unknown, fallback = '') =>
-    typeof text === 'string'
-      ? text.split(/\r?\n/).filter((line) => !YAML_RULE_LINE.test(line) && isSafe(line)).join('\n')
-      : fallback;
+  const safeRuleText = (text: unknown, fallback = '') => {
+    if (typeof text !== 'string') return fallback;
+    let rules = text.split(/\r?\n/).filter((line) => !YAML_RULE_LINE.test(line) && isSafe(line)).join('\n');
+    if (incomingVersion < 4) {
+      for (const [oldName, newName] of legacyTargets) {
+        rules = replaceRoutingRuleTarget(rules, oldName, newName);
+      }
+    }
+    return rules;
+  };
   const safeId = (id: unknown) => {
     const text = safeText(id);
     return STRUCTURAL_ID.test(text) && !Object.hasOwn(Object.prototype, text) ? text : '';
@@ -132,7 +145,7 @@ export function mergePreferencesSafely(
       name,
       prefix: safeText(source.prefix),
       extractDnsAndHosts: readBoolean(source.extractDnsAndHosts, false),
-      generateGroup: readBoolean(source.generateGroup, true),
+      generateGroup: readBoolean(source.generateGroup, incomingVersion < 4),
       color: SOURCE_COLORS.has(source.color as string) ? source.color as SourceConfig['color'] : 'cyan',
     };
   });
@@ -146,7 +159,7 @@ export function mergePreferencesSafely(
       customName: incomingVersion < 2 ? '' : safeText(region.customName),
       autoSuffix: incomingVersion >= 2 && readBoolean(region.autoSuffix, false),
       enabled: readBoolean(region.enabled, true),
-      mode: region.mode === 'select' || region.mode === 'fallback' ? region.mode : 'url-test',
+      mode: region.mode === 'url-test' || region.mode === 'fallback' ? region.mode : 'select',
       testUrl: safeUrl(region.testUrl, DEFAULT_TEST_URL),
       interval: typeof region.interval === 'number' && Number.isFinite(region.interval) && region.interval > 0
         ? region.interval : 300,
@@ -155,6 +168,7 @@ export function mergePreferencesSafely(
       lazy: readBoolean(region.lazy, true),
       matchMode: region.matchMode === 'manual' ? 'manual' : 'regex',
       regex: safeText(region.regex),
+      excludeRegex: safeText(region.excludeRegex),
       excludedNodeIds: [],
       manualNodeIds: [],
     };
@@ -165,6 +179,7 @@ export function mergePreferencesSafely(
     return id ? { id, group } : null;
   }).map(({ id, group }) => [id, group]));
 
+  const legacyGroups = incomingVersion < 4 && savedRoutingGroups.has('gemini') && !savedRoutingGroups.has('ai');
   const routingGroups: RoutingGroupConfig[] = defaults.routingGroups.map((group) => {
     const saved = savedRoutingGroups.get(group.id);
     savedRoutingGroups.delete(group.id);
@@ -172,7 +187,7 @@ export function mergePreferencesSafely(
     return {
       ...group,
       builtIn: true,
-      enabled: readBoolean(saved?.enabled, group.enabled),
+      enabled: readBoolean(saved?.enabled, legacyGroups && group.id === 'ai' ? false : group.enabled),
       candidates: incomingVersion < 3 && candidates.length === 0 ? group.candidates : candidates,
       extraRules: safeRuleText(saved?.extraRules, group.extraRules),
     };
@@ -196,7 +211,8 @@ export function mergePreferencesSafely(
       description: safeText(group.description),
       enabled: readBoolean(group.enabled, true),
       builtIn: false,
-      placement: group.placement === 'before-google' ? 'before-google' : 'after-microsoft',
+      placement: group.placement === 'before-google' || group.placement === 'before-ai'
+        ? group.placement : 'after-microsoft',
       mrsProviders,
       extraRules: safeRuleText(group.extraRules),
       candidates: readCandidates(group.candidates, ['builtin:main']),
@@ -221,14 +237,26 @@ export function mergePreferencesSafely(
     autoExcludeInfoOnImport: readBoolean(savedSettings.autoExcludeInfoOnImport, baseline.autoExcludeInfoOnImport),
   };
 
+  const effectiveSources = sources.length > 0 ? sources : defaults.sources;
+  const effectiveRegions = Array.isArray(incoming.regions) ? regions : defaults.regions;
+  let mainGroupCandidates = Array.isArray(incoming.mainGroupCandidates)
+    ? readCandidates(incoming.mainGroupCandidates, []) : null;
+  // Preserve the previous automatic order for existing profiles until reset.
+  if (legacyGroups && mainGroupCandidates === null) {
+    mainGroupCandidates = [
+      ...effectiveRegions.map((region) => 'region:' + region.id),
+      ...effectiveSources.map((source) => 'source:' + source.id),
+      'builtin:all',
+      'builtin:direct',
+    ];
+  }
   return {
     version: PREFERENCES_VERSION,
-    sources: sources.length > 0 ? sources : defaults.sources,
+    sources: effectiveSources,
     excludeInfoRegex: incomingVersion < 3 && incoming.excludeInfoRegex === LEGACY_EXCLUDE_INFO_REGEX
       ? defaults.excludeInfoRegex : safeText(incoming.excludeInfoRegex, defaults.excludeInfoRegex),
-    regions: Array.isArray(incoming.regions) ? regions : defaults.regions,
-    mainGroupCandidates: Array.isArray(incoming.mainGroupCandidates)
-      ? readCandidates(incoming.mainGroupCandidates, []) : null,
+    regions: effectiveRegions,
+    mainGroupCandidates,
     routingGroups,
     customRulesText: safeRuleText(incoming.customRulesText, defaults.customRulesText),
     settings,

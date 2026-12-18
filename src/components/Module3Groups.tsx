@@ -230,8 +230,8 @@ export function Module3Groups({
   );
 
   const effectiveMainRefs = useMemo(
-    () => mainGroupCandidates ?? getDefaultMainGroupCandidates(regions, sources),
-    [mainGroupCandidates, regions, sources]
+    () => mainGroupCandidates ?? getDefaultMainGroupCandidates(regions),
+    [mainGroupCandidates, regions]
   );
 
   // Reusable candidate label lookup
@@ -295,7 +295,7 @@ export function Module3Groups({
       customName: '',
       autoSuffix: false,
       enabled: true,
-      mode: 'url-test',
+      mode: 'select',
       testUrl: DEFAULT_TEST_URL,
       interval: 300,
       tolerance: 50,
@@ -316,7 +316,7 @@ export function Module3Groups({
       customName: '',
       autoSuffix: false,
       enabled: true,
-      mode: 'url-test',
+      mode: 'select',
       testUrl: DEFAULT_TEST_URL,
       interval: 300,
       tolerance: 50,
@@ -686,18 +686,33 @@ export function Module3Groups({
                       <div id={nodesId} className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-900/50">
                         {regexMode ? (
                           <>
-                            <input
-                              type="text"
-                              value={region.regex}
-                              onChange={(event) => onUpdateRegion(region.id, { regex: event.target.value })}
-                              aria-label="地区匹配正则"
-                              aria-invalid={Boolean(resolved?.regexError)}
-                              spellCheck={false}
-                              placeholder="如 (?i)香港|HK|Hong Kong"
-                              className={'w-full rounded-md border bg-white px-2.5 py-1.5 font-mono text-xs focus:border-indigo-500 focus:outline-none dark:bg-slate-900 ' + (
-                                resolved?.regexError ? 'border-rose-400' : 'border-slate-200 dark:border-slate-700'
-                              )}
-                            />
+                            <label className="block text-xs text-slate-500 dark:text-slate-400">
+                              匹配正则
+                              <input
+                                type="text"
+                                value={region.regex}
+                                onChange={(event) => onUpdateRegion(region.id, { regex: event.target.value })}
+                                aria-label="地区匹配正则"
+                                aria-invalid={Boolean(resolved?.regexError)}
+                                spellCheck={false}
+                                placeholder="如 (?i)香港|HK|Hong Kong"
+                                className={'w-full rounded-md border bg-white px-2.5 py-1.5 font-mono text-xs focus:border-indigo-500 focus:outline-none dark:bg-slate-900 ' + (
+                                  resolved?.regexError ? 'border-rose-400' : 'border-slate-200 dark:border-slate-700'
+                                )}
+                              />
+                            </label>
+                            <label className="block text-xs text-slate-500 dark:text-slate-400">
+                              排除正则（可选）
+                              <input
+                                type="text"
+                                value={region.excludeRegex ?? ''}
+                                onChange={(event) => onUpdateRegion(region.id, { excludeRegex: event.target.value })}
+                                aria-label="地区排除正则"
+                                spellCheck={false}
+                                placeholder="匹配原名或导出名时排除"
+                                className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                              />
+                            </label>
                             {resolved?.regexError && <p className="break-all font-mono text-[11px] text-rose-600 dark:text-rose-300">正则错误：{resolved.regexError}</p>}
                           </>
                         ) : (

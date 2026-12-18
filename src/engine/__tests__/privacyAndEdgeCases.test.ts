@@ -5,6 +5,7 @@ import {
   DEFAULT_EXCLUDE_INFO_REGEX,
   LEGACY_EXCLUDE_INFO_REGEX,
   PREFERENCES_STORAGE_KEY,
+  PREFERENCES_VERSION,
 } from '../../constants/defaults';
 import { DEMO_SOURCE_YAML } from '../../constants/demoData';
 import {
@@ -70,6 +71,38 @@ describe('domain & regex helpers edge cases', () => {
 });
 
 describe('privacy & preferences persistence guarantees', () => {
+  it('keeps the new defaults across a preferences round trip', () => {
+    const defaults = createDefaultPreferences();
+    const saved = JSON.parse(JSON.stringify(sanitizePreferencesForPersistence(defaults)));
+    const restored = mergePreferencesSafely(createDefaultPreferences(), saved);
+    expect(restored.regions).toEqual(defaults.regions);
+    expect(restored.mainGroupCandidates).toBeNull();
+    expect(restored.routingGroups.filter((group) => group.enabled).map((group) => group.id))
+      .toEqual(['ai', 'youtube', 'google', 'telegram']);
+    expect(restored.routingGroups.find((group) => group.id === 'telegram')?.candidates.at(-1)).toBe('region:other');
+  });
+
+  it('keeps v3 selections and updates renamed policies in explicit rule targets', () => {
+    const defaults = createDefaultPreferences();
+    const migrated = mergePreferencesSafely(defaults, {
+      version: 3,
+      regions: [{ ...defaults.regions[0], customName: 'HK West', mode: 'fallback' }],
+      sources: [{ ...defaults.sources[0], generateGroup: true }],
+      routingGroups: [
+        { id: 'gemini', enabled: true, candidates: ['source:selfhost'] },
+        { id: 'telegram', candidates: ['region:hk'], extraRules: 'DOMAIN,t.example,📲 Telegram' },
+      ],
+      customRulesText: 'DOMAIN,a.example,🚀 节点选择\nDOMAIN,b.example,🔍 Google\nDOMAIN,c.example,📺 YouTube',
+    });
+    expect(migrated.regions[0]).toMatchObject({ customName: 'HK West', mode: 'fallback' });
+    expect(migrated.mainGroupCandidates).toEqual(['region:hk', 'source:selfhost', 'builtin:all', 'builtin:direct']);
+    expect(migrated.routingGroups.find((group) => group.id === 'ai')?.enabled).toBe(false);
+    expect(migrated.routingGroups.find((group) => group.id === 'telegram')).toMatchObject({
+      candidates: ['region:hk'], extraRules: 'DOMAIN,t.example,✈️Telegram',
+    });
+    expect(migrated.customRulesText).toBe('DOMAIN,a.example,🚀默认代理\nDOMAIN,b.example,🔍Google\nDOMAIN,c.example,▶️Youtube');
+  });
+
   it('strips node-specific references and never includes raw YAML or secrets in preferences', () => {
     const prefs = createDefaultPreferences();
     prefs.regions[0].excludedNodeIds = ['sub_a::0'];
@@ -87,7 +120,7 @@ describe('privacy & preferences persistence guarantees', () => {
 
     const restored = mergePreferencesSafely(createDefaultPreferences(), JSON.parse(json));
     expect(restored.sources).toHaveLength(3);
-    expect(restored.routingGroups).toHaveLength(6);
+    expect(restored.routingGroups).toHaveLength(prefs.routingGroups.length);
   });
 
   it('migrates v1 saved preferences by disabling region autoSuffix by default', () => {
@@ -96,7 +129,7 @@ describe('privacy & preferences persistence guarantees', () => {
       regions: createDefaultPreferences().regions.map((r) => ({ ...r, autoSuffix: true })),
     };
     const migrated = mergePreferencesSafely(createDefaultPreferences(), v1Saved);
-    expect(migrated.version).toBe(3);
+    expect(migrated.version).toBe(PREFERENCES_VERSION);
     expect(migrated.regions.every((r) => r.autoSuffix === false)).toBe(true);
   });
 
@@ -105,7 +138,7 @@ describe('privacy & preferences persistence guarantees', () => {
     expect(PREFERENCES_STORAGE_KEY).toBe('flclash_merger_prefs_v1');
     expect(mergePreferencesSafely(defaults, {
       version: 2, excludeInfoRegex: LEGACY_EXCLUDE_INFO_REGEX,
-    })).toMatchObject({ version: 3, excludeInfoRegex: DEFAULT_EXCLUDE_INFO_REGEX });
+    })).toMatchObject({ version: PREFERENCES_VERSION, excludeInfoRegex: DEFAULT_EXCLUDE_INFO_REGEX });
     expect(mergePreferencesSafely(defaults, {
       version: 2, excludeInfoRegex: '(?i)reset date|quota',
     }).excludeInfoRegex).toBe('(?i)reset date|quota');
@@ -154,7 +187,7 @@ describe('privacy & preferences persistence guarantees', () => {
     };
     const persisted = JSON.stringify(sanitizePreferencesForPersistence(migrated));
     const restored = mergePreferencesSafely(createDefaultPreferences(), JSON.parse(persisted));
-    expect(restored.routingGroups).toHaveLength(7);
+    expect(restored.routingGroups).toHaveLength(defaults.routingGroups.length + 1);
     expect(restored.routingGroups.at(-1)).toEqual(expected);
     expect(restored.routingGroups[0]).toMatchObject({
       builtIn: true,

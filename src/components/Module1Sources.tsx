@@ -126,7 +126,7 @@ export function Module1Sources({
       name: trimmedName,
       prefix: newPrefix,
       extractDnsAndHosts: newExtract,
-      generateGroup: true,
+      generateGroup: false,
       color: newColor,
     });
     setNewName('');

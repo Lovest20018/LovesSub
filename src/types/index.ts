@@ -79,6 +79,7 @@ export interface RegionConfig {
   lazy: boolean;
   matchMode: RegionMatchMode;
   regex: string;
+  excludeRegex?: string;
   excludedNodeIds: string[];
   manualNodeIds: string[];
 }
@@ -87,7 +88,7 @@ export interface RegionConfig {
  * Typed candidate reference tokens:
  * - "region:<regionId>"
  * - "source:<sourceId>"
- * - "builtin:main"   -> 🚀 节点选择
+ * - "builtin:main"   -> 🚀默认代理
  * - "builtin:all"    -> 🌍 全部节点
  * - "builtin:direct" -> DIRECT
  * - "builtin:reject" -> REJECT
@@ -98,6 +99,7 @@ export type CandidateRef = string;
 export type RoutingGroupId = string;
 
 export type BuiltinRoutingGroupId =
+  | 'ai'
   | 'gemini'
   | 'youtube'
   | 'google'
@@ -111,7 +113,7 @@ export interface RoutingMrsProviderSpec {
   relativePath: string;
 }
 
-export type CustomRoutingPlacement = 'before-google' | 'after-microsoft';
+export type CustomRoutingPlacement = 'before-ai' | 'before-google' | 'after-microsoft';
 
 export interface RoutingGroupConfig {
   id: RoutingGroupId;
